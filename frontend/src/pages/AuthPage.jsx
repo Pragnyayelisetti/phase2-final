@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { Terminal, Shield, Cpu, Lock, User, Mail, ArrowRight, AlertCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Terminal, Shield, Cpu, Lock, User, Mail, ArrowRight, AlertCircle, Globe } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { validatePasswordPolicy } from '../utils/passwordPolicy';
+import { SUPPORTED_LANGUAGES } from '../i18n';
 
 const AuthPage = () => {
+  const { t, i18n } = useTranslation();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -18,15 +22,16 @@ const AuthPage = () => {
 
     if (!isLogin) {
       if (!email.trim() || !username.trim() || !password) {
-        setError('Please fill in all registration fields.');
+        setError(t('auth.fillAllFields'));
         return;
       }
       if (username.trim().length < 3) {
-        setError('Username must be at least 3 characters long.');
+        setError(t('auth.usernameMin'));
         return;
       }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters long.');
+      const pwError = validatePasswordPolicy(password);
+      if (pwError) {
+        setError(pwError);
         return;
       }
     }
@@ -47,7 +52,7 @@ const AuthPage = () => {
         msg = msg.message || msg.msg || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || 'Authentication failed.';
+        msg = err.message || t('auth.authFailed');
       }
       setError(msg);
     } finally {
@@ -56,87 +61,106 @@ const AuthPage = () => {
   };
 
   return (
-    <div style={styles.container}>
-      {/* Background Decorative Glow */}
-      <div style={styles.glowTop} />
-      <div style={styles.glowBottom} />
+    <main style={styles.container}>
+      <div style={styles.langBar}>
+        <label htmlFor="auth-ui-language" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: '#cbd5e1' }}>
+          <Globe size={14} color="#38bdf8" aria-hidden="true" />
+          <span>{t('app.uiLanguage')}</span>
+        </label>
+        <select
+          id="auth-ui-language"
+          value={i18n.resolvedLanguage || i18n.language || 'en'}
+          onChange={(e) => i18n.changeLanguage(e.target.value)}
+          style={styles.langSelect}
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.label}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <div style={styles.wrapper}>
         {/* Left Column: Project Description */}
-        <div style={styles.heroSection}>
+        <section style={styles.heroSection}>
           <div style={styles.logoRow}>
-            <div style={styles.logoBox}>
-              <Terminal size={28} color="#6366f1" />
+            <div style={styles.logoBox} aria-hidden="true">
+              <Terminal size={28} color="#818cf8" />
             </div>
-            <span style={styles.logoText}>CP Knowledge RAG</span>
+            <span style={styles.logoText}>{t('app.brandTitle')}</span>
           </div>
 
           <h1 style={styles.heroTitle}>
-            Competitive Programming <br />
-            <span style={styles.heroGradient}>Knowledge Retrieval System</span>
+            {t('auth.heroTitleLine1')} <br />
+            <span style={styles.heroGradient}>{t('auth.heroTitleLine2')}</span>
           </h1>
 
-          <p style={styles.heroDesc}>
-            A Retrieval-Augmented Generation (RAG) platform that indexes your competitive programming submission history across 
-            <strong> Codeforces, LeetCode, and CodeChef</strong> into a multi-user vector database for instant semantic code retrieval and AI problem analysis.
-          </p>
+          <p style={styles.heroDesc}>{t('auth.heroDesc')}</p>
 
           <div style={styles.featureGrid}>
             <div style={styles.featureCard}>
-              <Cpu size={20} color="#6366f1" />
+              <Cpu size={20} color="#818cf8" aria-hidden="true" style={{ flexShrink: 0 }} />
               <div>
-                <h4 style={styles.featureTitle}>Multi-User Isolation</h4>
-                <p style={styles.featureText}>Your submissions & RAG vectors are strictly private and isolated.</p>
+                <h2 style={styles.featureTitle}>{t('auth.featureIsolationTitle')}</h2>
+                <p style={styles.featureText}>{t('auth.featureIsolationDesc')}</p>
               </div>
             </div>
 
             <div style={styles.featureCard}>
-              <Shield size={20} color="#06b6d4" />
+              <Shield size={20} color="#38bdf8" aria-hidden="true" style={{ flexShrink: 0 }} />
               <div>
-                <h4 style={styles.featureTitle}>Automated Profile Sync</h4>
-                <p style={styles.featureText}>Connect your Codeforces handle to fetch metadata & track solutions.</p>
+                <h2 style={styles.featureTitle}>{t('auth.featureSyncTitle')}</h2>
+                <p style={styles.featureText}>{t('auth.featureSyncDesc')}</p>
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Right Column: Auth Form Card */}
-        <div className="glass-panel" style={styles.authCard}>
-          {/* Tab Selector */}
-          <div style={styles.tabHeader}>
+        <section className="glass-panel" style={styles.authCard} aria-label={isLogin ? t('auth.signIn') : t('auth.createAccount')}>
+          <div style={styles.tabHeader} role="tablist">
             <button
+              type="button"
+              role="tab"
+              aria-selected={isLogin}
               onClick={() => { setIsLogin(true); setError(''); }}
               style={{ ...styles.tabBtn, ...(isLogin ? styles.tabBtnActive : {}) }}
             >
-              Sign In
+              {t('auth.signIn')}
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={!isLogin}
               onClick={() => { setIsLogin(false); setError(''); }}
               style={{ ...styles.tabBtn, ...(!isLogin ? styles.tabBtnActive : {}) }}
             >
-              Create Account
+              {t('auth.createAccount')}
             </button>
           </div>
 
           <form onSubmit={handleSubmit} style={styles.form}>
             {error && (
-              <div style={styles.errorAlert}>
-                <AlertCircle size={16} />
+              <div style={styles.errorAlert} role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
 
             {!isLogin && (
               <div style={styles.inputGroup}>
-                <label style={styles.label}>Email Address</label>
+                <label htmlFor="auth-email" style={styles.label}>{t('auth.emailLabel')}</label>
                 <div style={styles.inputWrapper}>
-                  <Mail size={16} color="#9ca3af" style={styles.inputIcon} />
+                  <Mail size={16} color="#cbd5e1" style={styles.inputIcon} aria-hidden="true" />
                   <input
+                    id="auth-email"
                     type="email"
                     placeholder="user@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required={!isLogin}
+                    autoComplete="email"
                     className="input-field"
                     style={{ paddingLeft: '2.5rem' }}
                   />
@@ -145,15 +169,19 @@ const AuthPage = () => {
             )}
 
             <div style={styles.inputGroup}>
-              <label style={styles.label}>{isLogin ? 'Email or Username' : 'Username'}</label>
+              <label htmlFor="auth-username" style={styles.label}>
+                {isLogin ? t('auth.emailOrUsernameLabel') : t('auth.usernameLabel')}
+              </label>
               <div style={styles.inputWrapper}>
-                <User size={16} color="#9ca3af" style={styles.inputIcon} />
+                <User size={16} color="#cbd5e1" style={styles.inputIcon} aria-hidden="true" />
                 <input
+                  id="auth-username"
                   type="text"
-                  placeholder={isLogin ? 'tourist or user@example.com' : 'tourist'}
+                  placeholder={isLogin ? 'tourist / user@example.com' : 'tourist'}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
+                  autoComplete="username"
                   className="input-field"
                   style={{ paddingLeft: '2.5rem' }}
                 />
@@ -161,35 +189,42 @@ const AuthPage = () => {
             </div>
 
             <div style={styles.inputGroup}>
-              <label style={styles.label}>Password</label>
+              <label htmlFor="auth-password" style={styles.label}>{t('auth.passwordLabel')}</label>
               <div style={styles.inputWrapper}>
-                <Lock size={16} color="#9ca3af" style={styles.inputIcon} />
+                <Lock size={16} color="#cbd5e1" style={styles.inputIcon} aria-hidden="true" />
                 <input
+                  id="auth-password"
                   type="password"
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  autoComplete={isLogin ? 'current-password' : 'new-password'}
                   className="input-field"
                   style={{ paddingLeft: '2.5rem' }}
                 />
               </div>
+              {!isLogin && (
+                <p style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '0.2rem' }}>
+                  {t('auth.passwordHint')}
+                </p>
+              )}
             </div>
 
             <button type="submit" className="btn-primary" disabled={loading} style={styles.submitBtn}>
               {loading ? (
-                'Processing...'
+                t('auth.processing')
               ) : (
                 <>
-                  <span>{isLogin ? 'Sign In to Dashboard' : 'Register Account'}</span>
-                  <ArrowRight size={16} />
+                  <span>{isLogin ? t('auth.signInBtn') : t('auth.registerBtn')}</span>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </>
               )}
             </button>
           </form>
-        </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 };
 
@@ -197,44 +232,44 @@ const styles = {
   container: {
     minHeight: '100vh',
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: '2rem',
-    position: 'relative',
+    padding: '1.25rem',
     backgroundColor: '#0b0f19',
-    overflow: 'hidden',
+    gap: '1rem',
   },
-  glowTop: {
-    position: 'absolute',
-    top: '-20%',
-    left: '10%',
-    width: '500px',
-    height: '500px',
-    background: 'radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, rgba(0,0,0,0) 70%)',
-    pointerEvents: 'none',
+  langBar: {
+    width: '100%',
+    maxWidth: '1060px',
+    display: 'flex',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: '0.5rem',
+    flexWrap: 'wrap',
   },
-  glowBottom: {
-    position: 'absolute',
-    bottom: '-20%',
-    right: '10%',
-    width: '500px',
-    height: '500px',
-    background: 'radial-gradient(circle, rgba(6, 182, 212, 0.15) 0%, rgba(0,0,0,0) 70%)',
-    pointerEvents: 'none',
+  langSelect: {
+    minHeight: '38px',
+    backgroundColor: '#1e293b',
+    color: '#f9fafb',
+    border: '1px solid rgba(255, 255, 255, 0.2)',
+    borderRadius: '6px',
+    padding: '0.35rem 0.6rem',
+    fontSize: '0.82rem',
+    cursor: 'pointer',
   },
   wrapper: {
-    maxWidth: '1100px',
     width: '100%',
+    maxWidth: '1060px',
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-    gap: '3rem',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))',
+    gap: '2rem',
     alignItems: 'center',
-    zIndex: 10,
   },
   heroSection: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '1.25rem',
+    gap: '1.15rem',
   },
   logoRow: {
     display: 'flex',
@@ -242,114 +277,101 @@ const styles = {
     gap: '0.75rem',
   },
   logoBox: {
-    width: '44px',
-    height: '44px',
+    width: '48px',
+    height: '48px',
     borderRadius: '12px',
-    background: 'rgba(99, 102, 241, 0.15)',
-    border: '1px solid rgba(99, 102, 241, 0.3)',
+    background: 'rgba(99, 102, 241, 0.18)',
+    border: '1px solid rgba(129, 140, 248, 0.4)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoText: {
-    fontSize: '1rem',
+    fontSize: '1.35rem',
     fontWeight: '700',
-    color: '#a5b4fc',
-    letterSpacing: '0.05em',
-    textTransform: 'uppercase',
+    color: '#f9fafb',
   },
   heroTitle: {
-    fontSize: '2.5rem',
-    fontWeight: '800',
-    lineHeight: 1.15,
+    fontSize: 'clamp(1.75rem, 3.5vw, 2.5rem)',
+    fontWeight: '700',
+    lineHeight: 1.2,
     color: '#f9fafb',
   },
   heroGradient: {
-    background: 'linear-gradient(135deg, #6366f1, #06b6d4)',
+    background: 'linear-gradient(135deg, #a5b4fc, #38bdf8)',
     WebkitBackgroundClip: 'text',
     WebkitTextFillColor: 'transparent',
   },
   heroDesc: {
-    color: '#9ca3af',
-    fontSize: '1rem',
+    fontSize: '0.96rem',
+    color: '#cbd5e1',
     lineHeight: 1.6,
   },
   featureGrid: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1rem',
-    marginTop: '1rem',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+    gap: '0.85rem',
   },
   featureCard: {
     display: 'flex',
-    alignItems: 'flex-start',
-    gap: '0.75rem',
-    background: 'rgba(255, 255, 255, 0.03)',
-    border: '1px solid rgba(255, 255, 255, 0.06)',
-    padding: '0.85rem 1rem',
+    gap: '0.65rem',
+    padding: '0.9rem',
     borderRadius: '10px',
+    background: 'rgba(17, 24, 39, 0.75)',
+    border: '1px solid rgba(255, 255, 255, 0.12)',
   },
   featureTitle: {
     fontSize: '0.9rem',
-    fontWeight: '600',
-    color: '#f3f4f6',
+    fontWeight: '700',
+    color: '#f9fafb',
   },
   featureText: {
     fontSize: '0.8rem',
-    color: '#6b7280',
+    color: '#cbd5e1',
+    marginTop: '0.2rem',
   },
   authCard: {
-    padding: '2rem',
-  },
-  tabHeader: {
-    display: 'flex',
-    background: 'rgba(15, 23, 42, 0.6)',
-    padding: '0.25rem',
-    borderRadius: '8px',
-    marginBottom: '1.5rem',
-  },
-  tabBtn: {
-    flex: 1,
-    padding: '0.6rem',
-    background: 'transparent',
-    border: 'none',
-    color: '#9ca3af',
-    fontWeight: '600',
-    fontSize: '0.9rem',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-  },
-  tabBtnActive: {
-    background: '#1e293b',
-    color: '#f9fafb',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-  },
-  form: {
+    padding: '1.5rem',
     display: 'flex',
     flexDirection: 'column',
     gap: '1.2rem',
   },
-  errorAlert: {
-    background: 'rgba(239, 68, 68, 0.15)',
-    border: '1px solid rgba(239, 68, 68, 0.3)',
-    color: '#f87171',
-    padding: '0.75rem 1rem',
+  tabHeader: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: '0.45rem',
+    padding: '0.3rem',
     borderRadius: '8px',
-    fontSize: '0.85rem',
+    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+  },
+  tabBtn: {
+    minHeight: '40px',
+    borderRadius: '6px',
+    border: 'none',
+    background: 'transparent',
+    color: '#cbd5e1',
+    fontWeight: '600',
+    cursor: 'pointer',
+    fontSize: '0.88rem',
+  },
+  tabBtnActive: {
+    background: 'linear-gradient(135deg, #4f46e5, #0284c7)',
+    color: '#ffffff',
+  },
+  form: {
     display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
+    flexDirection: 'column',
+    gap: '1rem',
   },
   inputGroup: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.4rem',
+    gap: '0.35rem',
   },
   label: {
-    fontSize: '0.85rem',
-    fontWeight: '500',
-    color: '#cbd5e1',
+    fontSize: '0.82rem',
+    fontWeight: '600',
+    color: '#f1f5f9',
   },
   inputWrapper: {
     position: 'relative',
@@ -358,15 +380,23 @@ const styles = {
   },
   inputIcon: {
     position: 'absolute',
-    left: '0.85rem',
+    left: '0.8rem',
     pointerEvents: 'none',
+  },
+  errorAlert: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    padding: '0.65rem 0.85rem',
+    borderRadius: '8px',
+    background: 'rgba(239, 68, 68, 0.2)',
+    border: '1px solid rgba(248, 113, 113, 0.5)',
+    color: '#fecaca',
+    fontSize: '0.82rem',
   },
   submitBtn: {
     width: '100%',
-    justifyContent: 'center',
-    padding: '0.85rem',
-    fontSize: '1rem',
-    marginTop: '0.5rem',
+    minHeight: '44px',
   },
 };
 

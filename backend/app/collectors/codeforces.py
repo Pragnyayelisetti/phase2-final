@@ -9,6 +9,8 @@ from app.config import RAW_DATA_DIR, USERS_DATA_DIR
 from .base import BaseCollector
 
 CODEFORCES_API_URL = "https://codeforces.com/api/user.status"
+CODEFORCES_USER_INFO_URL = "https://codeforces.com/api/user.info"
+CODEFORCES_PROBLEMSET_URL = "https://codeforces.com/api/problemset.problems"
 
 
 class CodeforcesAPIError(Exception):
@@ -100,4 +102,76 @@ class CodeforcesCollector(BaseCollector):
             save_path = RAW_DATA_DIR / "codeforces" / f"{clean_handle.lower()}_submissions.json"
 
         self.save_raw_json(data, save_path)
+        return data
+
+    def fetch_user_info(self, handle: str) -> Dict[str, Any]:
+        """
+        Fetch public profile metadata (including current rating and rank) for a Codeforces handle
+        using the official user.info API endpoint.
+        """
+        if not handle or not handle.strip():
+            raise ValueError("Codeforces handle cannot be empty.")
+
+        clean_handle = handle.strip()
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                response = client.get(CODEFORCES_USER_INFO_URL, params={"handles": clean_handle})
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 400:
+                data = exc.response.json() if exc.response.content else {}
+                comment = data.get("comment", "User not found")
+                raise CodeforcesUserNotFoundError(
+                    f"Codeforces handle '{clean_handle}' not found: {comment}"
+                )
+            raise CodeforcesAPIError(f"HTTP error from Codeforces user.info API: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise CodeforcesAPIError(
+                f"Network request to Codeforces user.info API failed: {exc}"
+            ) from exc
+        except Exception as exc:
+            raise CodeforcesAPIError(
+                f"Failed to fetch user info from Codeforces API: {exc}"
+            ) from exc
+
+        if data.get("status") != "OK" or not data.get("result"):
+            comment = data.get("comment", "Unknown API error")
+            if "not found" in comment.lower() or "handle" in comment.lower():
+                raise CodeforcesUserNotFoundError(
+                    f"Codeforces handle '{clean_handle}' not found: {comment}"
+                )
+            raise CodeforcesAPIError(
+                f"Codeforces user.info API error for handle '{clean_handle}': {comment}"
+            )
+
+        return data["result"][0]
+
+    def fetch_problemset(self, tags: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Fetch real problems and statistics from the official Codeforces problemset.problems API.
+        Returns the parsed JSON payload containing result.problems and result.problemStatistics.
+        """
+        params: Dict[str, Any] = {}
+        if tags:
+            params["tags"] = tags
+
+        try:
+            with httpx.Client(timeout=max(self.timeout, 20.0)) as client:
+                response = client.get(CODEFORCES_PROBLEMSET_URL, params=params)
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPError as exc:
+            raise CodeforcesAPIError(
+                f"Network request to Codeforces problemset API failed: {exc}"
+            ) from exc
+        except Exception as exc:
+            raise CodeforcesAPIError(
+                f"Failed to fetch problemset from Codeforces API: {exc}"
+            ) from exc
+
+        if data.get("status") != "OK" or "result" not in data:
+            comment = data.get("comment", "Unknown API error")
+            raise CodeforcesAPIError(f"Codeforces problemset API error: {comment}")
+
         return data

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Search, Sparkles, Database, Code, CheckCircle, AlertCircle, RefreshCw, ExternalLink, Zap } from 'lucide-react';
 import { vectorApi, submissionApi } from '../services/api';
 import CodeViewerModal from '../components/CodeViewerModal';
@@ -12,6 +13,8 @@ const EXAMPLE_QUERIES = [
 ];
 
 const SearchPage = () => {
+  const { t } = useTranslation();
+  const exampleQueries = t('search.examples', { returnObjects: true }) || EXAMPLE_QUERIES;
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [indexingAll, setIndexingAll] = useState(false);
@@ -34,10 +37,10 @@ const SearchPage = () => {
       const data = await vectorApi.searchKnowledge(searchQuery.trim(), 20);
       setResults(data);
       if (data.total_results === 0) {
-        setStatusMsg('No matching vectors found for your query. Try indexing your submissions first!');
+        setStatusMsg(t('search.noResults'));
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Failed to execute semantic search.';
+      const msg = err.response?.data?.detail || t('search.searchFailed');
       setError(msg);
     } finally {
       setSearching(false);
@@ -54,7 +57,7 @@ const SearchPage = () => {
       const res = await vectorApi.indexAllSubmissions();
       setStatusMsg(res.message);
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Failed to index user submissions.';
+      const msg = err.response?.data?.detail || t('search.indexFailed');
       setError(msg);
     } finally {
       setIndexingAll(false);
@@ -122,7 +125,7 @@ const SearchPage = () => {
         setSelectedSub(standaloneSub);
       }
     } catch (err) {
-      setError('Failed to load submission details.');
+      setError(t('search.loadSubFailed'));
     }
   };
 
@@ -132,11 +135,11 @@ const SearchPage = () => {
       <div className="glass-panel" style={styles.headerBanner}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <Sparkles size={24} color="#818cf8" />
-            <h1 style={styles.title}>Semantic Knowledge Search</h1>
+            <Sparkles size={24} color="#818cf8" aria-hidden="true" />
+            <h1 style={styles.title}>{t('search.title')}</h1>
           </div>
           <p style={styles.subtitle}>
-            Search your indexed competitive programming submissions using natural language vector search.
+            {t('search.subtitle')}
           </p>
         </div>
 
@@ -146,30 +149,28 @@ const SearchPage = () => {
           className="btn-primary"
           style={{ background: '#4f46e5' }}
         >
-          <Database size={16} className={indexingAll ? 'spin' : ''} />
-          <span>{indexingAll ? 'Indexing Code...' : 'Index All Submissions'}</span>
+          <Database size={16} className={indexingAll ? 'spin' : ''} aria-hidden="true" />
+          <span>{indexingAll ? t('search.indexingCode') : t('search.indexAll')}</span>
         </button>
       </div>
 
       {/* Phase 4 Retrieval Banner */}
       <div style={styles.phaseBanner}>
-        <Zap size={18} color="#f59e0b" />
-        <span>
-          <strong>Phase 4 Retrieval Mode</strong>: Performs user-scoped vector similarity search over your local ChromaDB index. Returns matching code chunks and scores without generating LLM answers.
-        </span>
+        <Zap size={18} color="#f59e0b" aria-hidden="true" />
+        <span>{t('search.phaseBanner')}</span>
       </div>
 
       {/* Status / Alert Messages */}
       {statusMsg && (
-        <div style={styles.successAlert}>
-          <CheckCircle size={16} />
+        <div style={styles.successAlert} role="status">
+          <CheckCircle size={16} aria-hidden="true" />
           <span>{statusMsg}</span>
         </div>
       )}
 
       {error && (
-        <div style={styles.errorAlert}>
-          <AlertCircle size={16} />
+        <div style={styles.errorAlert} role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -177,10 +178,11 @@ const SearchPage = () => {
       {/* Search Input Box */}
       <form onSubmit={(e) => handleSearch(e)} style={styles.searchForm}>
         <div style={styles.inputWrapper}>
-          <Search size={20} color="#9ca3af" style={styles.searchIcon} />
+          <Search size={20} color="#9ca3af" style={styles.searchIcon} aria-hidden="true" />
           <input
             type="text"
-            placeholder="Search your code history (e.g., 'How did I solve tree DP?' or 'binary search')..."
+            aria-label={t('search.title')}
+            placeholder={t('search.placeholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="input-field"
@@ -188,15 +190,15 @@ const SearchPage = () => {
           />
         </div>
         <button type="submit" className="btn-primary" disabled={searching || !query.trim()}>
-          {searching ? <RefreshCw size={16} className="spin" /> : <Search size={16} />}
-          <span>{searching ? 'Searching...' : 'Search'}</span>
+          {searching ? <RefreshCw size={16} className="spin" aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
+          <span>{searching ? t('search.searching') : t('search.button')}</span>
         </button>
       </form>
 
       {/* Preset Example Tags */}
       <div style={styles.examplesRow}>
-        <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>Try example query:</span>
-        {EXAMPLE_QUERIES.map((ex, idx) => (
+        <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>{t('search.examplesLabel')}</span>
+        {(Array.isArray(exampleQueries) ? exampleQueries : EXAMPLE_QUERIES).map((ex, idx) => (
           <button
             key={idx}
             type="button"
@@ -215,19 +217,19 @@ const SearchPage = () => {
       {results && (
         <div style={styles.resultsSection}>
           <div style={styles.resultsHeader}>
-            <h3>
-              Retrieved Results <span style={{ color: '#818cf8' }}>({results.total_results})</span>
-            </h3>
+            <h2>
+              {t('search.retrievedResults')} <span style={{ color: '#818cf8' }}>({results.total_results})</span>
+            </h2>
             <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
-              Query: "{results.query}"
+              {t('search.queryLabel')}: "{results.query}"
             </span>
           </div>
 
           {results.results.length === 0 ? (
             <div className="glass-panel" style={styles.emptyCard}>
-              <Code size={36} color="#6b7280" />
+              <Code size={36} color="#6b7280" aria-hidden="true" />
               <p style={{ marginTop: '0.75rem', color: '#9ca3af', maxWidth: '500px' }}>
-                {results.message || 'No matching submission vectors found above the similarity threshold. Try indexing your submissions or broadening your query!'}
+                {results.message || t('search.emptyResults')}
               </p>
             </div>
           ) : (
@@ -236,8 +238,8 @@ const SearchPage = () => {
                 <div key={item.id} className="glass-panel" style={styles.resultCard}>
                   <div style={styles.cardHeader}>
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem' }}>
-                        <h4 style={styles.cardTitle}>{item.problem_title}</h4>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem', flexWrap: 'wrap' }}>
+                        <h3 style={styles.cardTitle}>{item.problem_title}</h3>
                         <span
                           style={{
                             padding: '0.15rem 0.5rem',
@@ -249,17 +251,17 @@ const SearchPage = () => {
                             border: item.has_source_code ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)',
                           }}
                         >
-                          {item.has_source_code ? 'Code Attached' : 'Metadata Only'}
+                          {item.has_source_code ? t('search.codeAttached') : t('search.metadataOnly')}
                         </span>
                       </div>
                       <div style={styles.cardMeta}>
                         <span>ID: {item.problem_id || 'N/A'}</span>
                         <span>•</span>
-                        <span>Platform: {item.platform}</span>
+                        <span>{t('submissions.colPlatform')}: {item.platform}</span>
                         <span>•</span>
-                        <span>Language: {item.language}</span>
+                        <span>{t('submissions.colLanguage')}: {item.language}</span>
                         <span>•</span>
-                        <span>Chunk {item.chunk_index + 1} of {item.total_chunks}</span>
+                        <span>{t('search.chunkOf', { current: item.chunk_index + 1, total: item.total_chunks })}</span>
                       </div>
                     </div>
 
@@ -269,20 +271,20 @@ const SearchPage = () => {
                       let border = '1px solid rgba(16, 185, 129, 0.3)';
                       let color = '#34d399';
                       let iconColor = '#10b981';
-                      let label = `${pct}% Match`;
+                      let label = t('search.matchPct', { pct });
 
                       if (pct < 50) {
                         bg = 'rgba(245, 158, 11, 0.15)';
                         border = '1px solid rgba(245, 158, 11, 0.3)';
                         color = '#fbbf24';
                         iconColor = '#f59e0b';
-                        label = `${pct}% Relevant`;
+                        label = t('search.relevantPct', { pct });
                       } else if (pct < 70) {
                         bg = 'rgba(99, 102, 241, 0.15)';
                         border = '1px solid rgba(99, 102, 241, 0.3)';
                         color = '#818cf8';
                         iconColor = '#818cf8';
-                        label = `${pct}% Match`;
+                        label = t('search.matchPct', { pct });
                       }
 
                       return (
@@ -294,7 +296,7 @@ const SearchPage = () => {
                             color: color,
                           }}
                         >
-                          <Sparkles size={12} color={iconColor} />
+                          <Sparkles size={12} color={iconColor} aria-hidden="true" />
                           <span>{label}</span>
                         </div>
                       );
@@ -312,8 +314,8 @@ const SearchPage = () => {
                       className="btn-secondary"
                       style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
                     >
-                      <ExternalLink size={14} />
-                      <span>View Full Submission & Code</span>
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>{t('search.viewFullSub')}</span>
                     </button>
                   </div>
                 </div>

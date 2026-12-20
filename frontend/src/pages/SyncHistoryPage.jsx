@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   History,
   RefreshCw,
@@ -19,28 +20,28 @@ import { syncHistoryApi } from '../services/api';
 
 const STATUS_META = {
   success: {
-    label: 'Success',
+    labelKey: 'syncHistory.statusSuccess',
     bg: 'rgba(16, 185, 129, 0.14)',
     color: '#34d399',
     border: 'rgba(16, 185, 129, 0.35)',
     Icon: CheckCircle2,
   },
   partial: {
-    label: 'Partial',
+    labelKey: 'syncHistory.statusPartial',
     bg: 'rgba(245, 158, 11, 0.14)',
     color: '#fbbf24',
     border: 'rgba(245, 158, 11, 0.35)',
     Icon: AlertTriangle,
   },
   failed: {
-    label: 'Failed',
+    labelKey: 'syncHistory.statusFailed',
     bg: 'rgba(239, 68, 68, 0.14)',
     color: '#f87171',
     border: 'rgba(239, 68, 68, 0.35)',
     Icon: XCircle,
   },
   running: {
-    label: 'Running',
+    labelKey: 'syncHistory.statusRunning',
     bg: 'rgba(99, 102, 241, 0.16)',
     color: '#a5b4fc',
     border: 'rgba(99, 102, 241, 0.4)',
@@ -71,6 +72,7 @@ const formatDateTime = (iso) => {
 };
 
 const SyncHistoryPage = () => {
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [syncStatus, setSyncStatus] = useState(null);
   const [platformFilter, setPlatformFilter] = useState('ALL');
@@ -103,12 +105,12 @@ const SyncHistoryPage = () => {
       setSyncStatus(statusRes || null);
     } catch (err) {
       setError(
-        err.response?.data?.detail || err.message || 'Failed to load sync history.'
+        err.response?.data?.detail || err.message || t('syncHistory.loadFailed')
       );
     } finally {
       setLoading(false);
     }
-  }, [page, platformFilter, statusFilter]);
+  }, [page, platformFilter, statusFilter, t]);
 
   useEffect(() => {
     loadData();
@@ -135,21 +137,20 @@ const SyncHistoryPage = () => {
             <History size={24} color="#38bdf8" />
           </div>
           <div>
-            <h1 style={styles.title}>Sync History</h1>
-            <p style={styles.subtitle}>
-              Immutable log of automatic incremental syncs and manual platform syncs.
-            </p>
+            <h1 style={styles.title}>{t('syncHistory.title')}</h1>
+            <p style={styles.subtitle}>{t('syncHistory.subtitle')}</p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={loadData}
           disabled={loading}
           className="btn-secondary"
           style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
         >
-          <RefreshCw size={15} className={loading ? 'spin' : ''} />
-          <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+          <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
+          <span>{loading ? t('syncHistory.refreshing') : t('syncHistory.refresh')}</span>
         </button>
       </div>
 
@@ -167,22 +168,22 @@ const SyncHistoryPage = () => {
               }}
             />
             <span style={{ fontWeight: '600', color: '#f3f4f6', fontSize: '0.9rem' }}>
-              Automatic Incremental Scheduler:{' '}
+              {t('syncHistory.schedulerLabel')}:{' '}
               <span style={{ color: scheduler.running ? '#34d399' : '#fbbf24' }}>
-                {scheduler.running ? 'Active' : scheduler.enabled ? 'Standby' : 'Disabled'}
+                {scheduler.running ? t('syncHistory.active') : scheduler.enabled ? t('syncHistory.standby') : t('syncHistory.disabled')}
               </span>
             </span>
             <span style={styles.metaChip}>
-              <Clock size={12} /> Every {scheduler.interval_minutes} min
+              <Clock size={12} aria-hidden="true" /> {t('syncHistory.everyMin', { minutes: scheduler.interval_minutes })}
             </span>
             {scheduler.next_run_at && (
               <span style={styles.metaChip}>
-                Next run: {formatDateTime(scheduler.next_run_at)}
+                {t('syncHistory.nextRun')}: {formatDateTime(scheduler.next_run_at)}
               </span>
             )}
           </div>
           <span style={{ fontSize: '0.78rem', color: '#9ca3af' }}>
-            {total} recorded sync run{total !== 1 ? 's' : ''}
+            {t('syncHistory.recordedRuns', { count: total })}
           </span>
         </div>
       )}
@@ -210,7 +211,7 @@ const SyncHistoryPage = () => {
                         border: `1px solid ${st.border}`,
                       }}
                     >
-                      {st.label}
+                      {t(st.labelKey)}
                     </span>
                   )}
                 </div>
@@ -218,7 +219,7 @@ const SyncHistoryPage = () => {
                   {p.handle}
                 </div>
                 <div style={{ fontSize: '0.74rem', color: '#9ca3af' }}>
-                  Last synced: {p.last_synced_at ? formatDateTime(p.last_synced_at) : 'Never'}
+                  {t('syncHistory.lastSynced')}: {p.last_synced_at ? formatDateTime(p.last_synced_at) : t('syncHistory.never')}
                 </div>
                 {p.last_cursor && (
                   <div
@@ -231,7 +232,7 @@ const SyncHistoryPage = () => {
                     }}
                     title={p.last_cursor}
                   >
-                    Cursor: {p.last_cursor}
+                    {t('syncHistory.cursor')}: {p.last_cursor}
                   </div>
                 )}
               </div>
@@ -244,14 +245,14 @@ const SyncHistoryPage = () => {
       <div className="glass-panel" style={styles.tablePanel}>
         <div style={styles.toolbar}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <Filter size={15} color="#9ca3af" />
+            <Filter size={15} color="#9ca3af" aria-hidden="true" />
             <select
               value={platformFilter}
               onChange={(e) => handlePlatformChange(e.target.value)}
               style={styles.selectInput}
-              aria-label="Filter by platform"
+              aria-label={t('syncHistory.allPlatforms')}
             >
-              <option value="ALL">All Platforms</option>
+              <option value="ALL">{t('syncHistory.allPlatforms')}</option>
               <option value="codeforces">Codeforces</option>
               <option value="leetcode">LeetCode</option>
               <option value="codechef">CodeChef</option>
@@ -263,41 +264,41 @@ const SyncHistoryPage = () => {
               value={statusFilter}
               onChange={(e) => handleStatusChange(e.target.value)}
               style={styles.selectInput}
-              aria-label="Filter by status"
+              aria-label={t('syncHistory.allStatuses')}
             >
-              <option value="ALL">All Statuses</option>
-              <option value="success">Success</option>
-              <option value="partial">Partial</option>
-              <option value="failed">Failed</option>
-              <option value="running">Running</option>
+              <option value="ALL">{t('syncHistory.allStatuses')}</option>
+              <option value="success">{t('syncHistory.statusSuccess')}</option>
+              <option value="partial">{t('syncHistory.statusPartial')}</option>
+              <option value="failed">{t('syncHistory.statusFailed')}</option>
+              <option value="running">{t('syncHistory.statusRunning')}</option>
             </select>
           </div>
 
           <span style={{ fontSize: '0.78rem', color: '#9ca3af' }}>
-            Page {page} of {totalPages}
+            {t('syncHistory.pageOf', { page, totalPages })}
           </span>
         </div>
 
         {error && (
-          <div style={styles.errorBox}>
-            <XCircle size={16} />
+          <div style={styles.errorBox} role="alert">
+            <XCircle size={16} aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
         {loading ? (
-          <div style={styles.stateBox}>
-            <Loader2 size={28} color="#818cf8" className="spin" />
-            <p style={{ color: '#9ca3af', marginTop: '0.65rem' }}>Loading sync history...</p>
+          <div style={styles.stateBox} role="status">
+            <Loader2 size={28} color="#818cf8" className="spin" aria-hidden="true" />
+            <p style={{ color: '#9ca3af', marginTop: '0.65rem' }}>{t('syncHistory.loading')}</p>
           </div>
         ) : items.length === 0 ? (
           <div style={styles.stateBox}>
-            <History size={34} color="#4b5563" />
+            <History size={34} color="#4b5563" aria-hidden="true" />
             <p style={{ color: '#d1d5db', fontWeight: '600', marginTop: '0.6rem' }}>
-              No sync records found yet.
+              {t('syncHistory.emptyTitle')}
             </p>
             <p style={{ color: '#9ca3af', fontSize: '0.82rem', marginTop: '0.25rem' }}>
-              Run a manual sync from My Profiles or wait for the automatic incremental scheduler.
+              {t('syncHistory.emptyHint')}
             </p>
           </div>
         ) : (
@@ -305,14 +306,14 @@ const SyncHistoryPage = () => {
             <table style={styles.table}>
               <thead>
                 <tr style={styles.thRow}>
-                  <th style={styles.th}>Date &amp; Time</th>
-                  <th style={styles.th}>Platform</th>
-                  <th style={styles.th}>Trigger</th>
-                  <th style={styles.th}>New</th>
-                  <th style={styles.th}>Indexed</th>
-                  <th style={styles.th}>Retries</th>
-                  <th style={styles.th}>Status</th>
-                  <th style={styles.th}>Details</th>
+                  <th style={styles.th}>{t('syncHistory.colDate')}</th>
+                  <th style={styles.th}>{t('syncHistory.colPlatform')}</th>
+                  <th style={styles.th}>{t('syncHistory.colTrigger')}</th>
+                  <th style={styles.th}>{t('syncHistory.colNew')}</th>
+                  <th style={styles.th}>{t('syncHistory.colIndexed')}</th>
+                  <th style={styles.th}>{t('syncHistory.colRetries')}</th>
+                  <th style={styles.th}>{t('syncHistory.colStatus')}</th>
+                  <th style={styles.th}>{t('syncHistory.colDetails')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -350,8 +351,8 @@ const SyncHistoryPage = () => {
                                 : '1px solid rgba(167, 139, 250, 0.3)',
                             }}
                           >
-                            {isAuto ? <Bot size={12} /> : <MousePointerClick size={12} />}
-                            {isAuto ? 'Automatic' : 'Manual'}
+                            {isAuto ? <Bot size={12} aria-hidden="true" /> : <MousePointerClick size={12} aria-hidden="true" />}
+                            {isAuto ? t('syncHistory.automatic') : t('syncHistory.manual')}
                           </span>
                         </td>
                         <td style={{ ...styles.td, fontWeight: '600', color: '#f3f4f6' }}>
@@ -380,18 +381,19 @@ const SyncHistoryPage = () => {
                               border: `1px solid ${st.border}`,
                             }}
                           >
-                            <StIcon size={12} className={row.status === 'running' ? 'spin' : ''} />
-                            {st.label}
+                            <StIcon size={12} className={row.status === 'running' ? 'spin' : ''} aria-hidden="true" />
+                            {t(st.labelKey)}
                           </span>
                         </td>
                         <td style={styles.td}>
                           {hasDetails ? (
                             <button
+                              type="button"
                               onClick={() => setExpandedRow(isExpanded ? null : row.id)}
                               style={styles.detailBtn}
                             >
-                              {row.error_message ? 'View Error' : 'Info'}
-                              {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                              {row.error_message ? t('syncHistory.viewError') : t('syncHistory.info')}
+                              {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
                             </button>
                           ) : (
                             <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>—</span>
@@ -403,19 +405,19 @@ const SyncHistoryPage = () => {
                           <td colSpan={8} style={{ padding: '0.85rem 1rem' }}>
                             <div style={styles.detailBox}>
                               <div>
-                                <strong>Fetched:</strong> {row.new_submissions_fetched} •{' '}
-                                <strong>Stored:</strong> {row.submissions_stored} •{' '}
-                                <strong>Duplicates Skipped:</strong> {row.duplicates_skipped} •{' '}
-                                <strong>Completed:</strong> {formatDateTime(row.completed_at)}
+                                <strong>{t('syncHistory.fetched')}:</strong> {row.new_submissions_fetched} •{' '}
+                                <strong>{t('syncHistory.stored')}:</strong> {row.submissions_stored} •{' '}
+                                <strong>{t('syncHistory.duplicatesSkipped')}:</strong> {row.duplicates_skipped} •{' '}
+                                <strong>{t('syncHistory.completed')}:</strong> {formatDateTime(row.completed_at)}
                               </div>
                               {row.last_cursor && (
                                 <div style={{ color: '#94a3b8', fontFamily: 'var(--font-code)', fontSize: '0.76rem' }}>
-                                  Cursor: {row.last_cursor}
+                                  {t('syncHistory.cursor')}: {row.last_cursor}
                                 </div>
                               )}
                               {row.error_message && (
                                 <div style={styles.errorDetailText}>
-                                  <strong>Error:</strong> {row.error_message}
+                                  <strong>{t('syncHistory.errorLabel')}:</strong> {row.error_message}
                                 </div>
                               )}
                             </div>
@@ -434,23 +436,25 @@ const SyncHistoryPage = () => {
         {totalPages > 1 && (
           <div style={styles.pagination}>
             <button
+              type="button"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1 || loading}
               className="btn-secondary"
               style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
             >
-              <ChevronLeft size={14} /> Previous
+              <ChevronLeft size={14} aria-hidden="true" /> {t('syncHistory.previous')}
             </button>
             <span style={{ fontSize: '0.82rem', color: '#9ca3af' }}>
-              Page {page} of {totalPages} ({total} total)
+              {t('syncHistory.pageSummary', { page, totalPages, total })}
             </span>
             <button
+              type="button"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages || loading}
               className="btn-secondary"
               style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
             >
-              Next <ChevronRight size={14} />
+              {t('syncHistory.next')} <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>
         )}

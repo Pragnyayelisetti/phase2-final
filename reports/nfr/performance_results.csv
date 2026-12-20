@@ -1,0 +1,4 @@
+name,requests,warmup,succeeded,failed,error_rate_pct,min_ms,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,target_p95_ms,status
+"Semantic Search (2,000 indexed submissions)",50,5,50,0,0.0,63.02,89.7,83.01,156.65,177.96,188.32,300.0,PASS
+Mock-mode RAG Chat (retrieval + reranker + citation check),20,3,20,0,0.0,1876.63,2508.51,2461.57,3016.51,3209.13,3257.28,1500.0,FAIL
+Real-LLM RAG Chat (gemini/gemini-3.5-flash-lite),5,0,5,0,0.0,3968.85,4715.19,4995.86,5302.84,5363.31,5378.43,6000.0,PASS

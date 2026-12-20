@@ -78,18 +78,27 @@ CODE_CONCEPT_SIGNATURES = {
     "graph": [r"adj\[", r"vector<vector<int>>\s*adj", r"edges\b"],
 }
 
+# Precompile regex patterns once at import time to eliminate repeated compilation during search
+_COMPILED_CONCEPT_PATTERNS: Dict[str, List[re.Pattern]] = {
+    c: [re.compile(p, re.IGNORECASE) for p in pats]
+    for c, pats in CP_CONCEPT_PATTERNS.items()
+}
+_COMPILED_CODE_SIGNATURES: Dict[str, List[re.Pattern]] = {
+    c: [re.compile(p) for p in pats]
+    for c, pats in CODE_CONCEPT_SIGNATURES.items()
+}
+
 def extract_query_concepts(query: str) -> List[str]:
     q_low = query.lower()
-    return [c for c, pats in CP_CONCEPT_PATTERNS.items() if any(re.search(p, q_low) for p in pats)]
+    return [c for c, pats in _COMPILED_CONCEPT_PATTERNS.items() if any(p.search(q_low) for p in pats)]
 
 def matches_any_concept(text: str, concepts: List[str]) -> bool:
     if not concepts:
         return True
-    t_low = text.lower()
     for c in concepts:
-        if any(re.search(p, t_low) for p in CP_CONCEPT_PATTERNS.get(c, [])):
+        if any(p.search(text) for p in _COMPILED_CONCEPT_PATTERNS.get(c, [])):
             return True
-        if any(re.search(s, text) for s in CODE_CONCEPT_SIGNATURES.get(c, [])):
+        if any(s.search(text) for s in _COMPILED_CODE_SIGNATURES.get(c, [])):
             return True
     return False
 
@@ -629,37 +638,39 @@ def search_user_knowledge(
     db_candidates: List[Dict[str, Any]] = []
     if db is not None:
         try:
-            user_subs = db.query(SubmissionRecord).filter(
+            # Lightweight metadata projection first — fetch source code ONLY for matched rows
+            sub_rows = db.query(
+                SubmissionRecord.submission_id,
+                SubmissionRecord.platform,
+                SubmissionRecord.problem_id,
+                SubmissionRecord.problem_title,
+                SubmissionRecord.language,
+                SubmissionRecord.tags,
+                SubmissionRecord.verdict,
+                SubmissionRecord.difficulty,
+                SubmissionRecord.notes,
+                SubmissionRecord.code_source,
+            ).filter(
                 SubmissionRecord.user_id == user_id
             ).all()
 
-            src_recs = db.query(SubmissionSourceCode).filter(
-                SubmissionSourceCode.user_id == user_id
-            ).all()
-            src_map: Dict[str, str] = {
-                sr.submission_id: sr.source_code for sr in src_recs if sr.source_code and sr.source_code.strip()
-            }
-            for s in user_subs:
-                if s.submission_id not in src_map and s.code and s.code.strip() and not s.code.startswith("// Source code not provided"):
-                    src_map[s.submission_id] = s.code
+            max_db_candidates = max(top_k * 3, 40)
+            scored_matches = []
 
-            for sub in user_subs:
-                pid = (sub.problem_id or "").lower()
-                title = (sub.problem_title or "").lower()
-                tags_list = [str(t).lower() for t in (sub.tags or [])]
+            for row in sub_rows:
+                pid = (row.problem_id or "").lower()
+                title = (row.problem_title or "").lower()
+                tags_list = [str(t).lower() for t in (row.tags or [])]
                 tags_str = " ".join(tags_list)
-                raw_code = (src_map.get(sub.submission_id) or "")
-                combined_text = f"{title} {pid} {tags_str} {raw_code}"
-
                 match_score = 0.0
 
-                # Exact Problem ID match (e.g. "2000A", "158A", "2254C1", "swap-nodes-in-pairs")
+                # Exact Problem ID match
                 if pid and (pid == q_lower or pid in q_tokens or q_lower == pid.lstrip("0")):
                     match_score = max(match_score, 0.98)
                 elif pid and any(term == pid for term in q_tokens):
                     match_score = max(match_score, 0.92)
 
-                # Problem Title match (e.g. "Two Sum", "Marenol")
+                # Problem Title match
                 if title and (q_lower == title or q_lower in title):
                     match_score = max(match_score, 0.95)
                 elif not target_concepts:
@@ -667,42 +678,77 @@ def search_user_knowledge(
                     if t_score > 0:
                         match_score = max(match_score, t_score)
 
-                # Tag match (e.g. "binary search", "bfs", "sortings")
+                # Tag match
                 if any(q_lower == t or t in q_lower for t in tags_list):
                     match_score = max(match_score, 0.92)
                 elif any(term in tags_str for term in q_tokens if len(term) >= 3):
                     match_score = max(match_score, 0.82)
 
-                # Target concept match in code/tags/title
-                if target_concepts and matches_any_concept(combined_text, target_concepts):
-                    match_score = max(match_score, 0.85)
+                # Target concept match against metadata (title, problem_id, tags)
+                if target_concepts and match_score < 0.85:
+                    if matches_any_concept(f"{title} {pid} {tags_str}", target_concepts):
+                        match_score = max(match_score, 0.85)
 
                 if match_score >= 0.70:
-                    has_code = bool(src_map.get(sub.submission_id)) or sub.has_source_code
-                    doc_text = construct_submission_document(sub, src_map.get(sub.submission_id) if has_code else None)
-                    db_candidates.append({
-                        "id": f"{user_id}_{sub.submission_id}_match",
-                        "submission_id": sub.submission_id,
-                        "platform": sub.platform,
-                        "language": sub.language,
-                        "problem_id": sub.problem_id,
-                        "problem_title": sub.problem_title,
-                        "chunk_index": 0,
-                        "total_chunks": 1,
-                        "has_source_code": has_code,
-                        "document_text": doc_text,
-                        "similarity_score": round(match_score, 4),
-                        "distance": round(max(0.0, 1.0 - match_score), 4),
-                        "metadata": {
-                            "user_id": str(user_id),
-                            "submission_id": str(sub.submission_id),
-                            "platform": str(sub.platform or "unknown"),
-                            "language": str(sub.language or "unknown"),
-                            "problem_id": str(sub.problem_id or ""),
-                            "problem_title": str(sub.problem_title or "Unknown Problem"),
-                            "has_source_code": bool(has_code),
-                        }
-                    })
+                    scored_matches.append((match_score, row))
+
+            # Sort highest-scoring matches and fetch source code ONLY for capped top pool
+            scored_matches.sort(key=lambda x: x[0], reverse=True)
+            top_matches = scored_matches[:max_db_candidates]
+            matched_ids = [r.submission_id for _, r in top_matches]
+            src_map: Dict[str, str] = {}
+            if matched_ids:
+                src_rows = db.query(
+                    SubmissionSourceCode.submission_id,
+                    SubmissionSourceCode.source_code,
+                ).filter(
+                    SubmissionSourceCode.user_id == user_id,
+                    SubmissionSourceCode.submission_id.in_(matched_ids),
+                ).all()
+                src_map = {
+                    sr_id: sr_code for sr_id, sr_code in src_rows if sr_code and sr_code.strip()
+                }
+                # Fallback to SubmissionRecord.code only for matched IDs missing in SubmissionSourceCode
+                missing_ids = [sid for sid in matched_ids if sid not in src_map]
+                if missing_ids:
+                    code_rows = db.query(
+                        SubmissionRecord.submission_id,
+                        SubmissionRecord.code,
+                    ).filter(
+                        SubmissionRecord.user_id == user_id,
+                        SubmissionRecord.submission_id.in_(missing_ids),
+                    ).all()
+                    for sid, scode in code_rows:
+                        if scode and scode.strip() and not scode.startswith("// Source code not provided"):
+                            src_map[sid] = scode
+
+            for match_score, row in top_matches:
+                raw_code = src_map.get(row.submission_id)
+                has_code = bool(raw_code) or (row.code_source not in (None, "", "api_metadata"))
+                doc_text = construct_submission_document(row, raw_code if has_code else None)
+                db_candidates.append({
+                    "id": f"{user_id}_{row.submission_id}_match",
+                    "submission_id": row.submission_id,
+                    "platform": row.platform,
+                    "language": row.language,
+                    "problem_id": row.problem_id,
+                    "problem_title": row.problem_title,
+                    "chunk_index": 0,
+                    "total_chunks": 1,
+                    "has_source_code": has_code,
+                    "document_text": doc_text,
+                    "similarity_score": round(match_score, 4),
+                    "distance": round(max(0.0, 1.0 - match_score), 4),
+                    "metadata": {
+                        "user_id": str(user_id),
+                        "submission_id": str(row.submission_id),
+                        "platform": str(row.platform or "unknown"),
+                        "language": str(row.language or "unknown"),
+                        "problem_id": str(row.problem_id or ""),
+                        "problem_title": str(row.problem_title or "Unknown Problem"),
+                        "has_source_code": bool(has_code),
+                    }
+                })
         except Exception as e:
             logger.warning(f"Database keyword matching encountered an error: {e}")
 
@@ -740,8 +786,8 @@ def search_user_knowledge(
             else:
                 # Document matches target concept; boost score based on direct code / title match
                 t_low = title.lower()
-                has_code_sig = any(re.search(s, doc_text) for c in target_concepts for s in CODE_CONCEPT_SIGNATURES.get(c, []))
-                has_title_pat = any(re.search(p, t_low) for c in target_concepts for p in CP_CONCEPT_PATTERNS.get(c, []))
+                has_code_sig = any(s.search(doc_text) for c in target_concepts for s in _COMPILED_CODE_SIGNATURES.get(c, []))
+                has_title_pat = any(p.search(t_low) for c in target_concepts for p in _COMPILED_CONCEPT_PATTERNS.get(c, []))
 
                 if has_title_pat or has_code_sig:
                     v_score = min(0.99, max(v_score, 0.88) + (0.06 if has_code_sig else 0.03))

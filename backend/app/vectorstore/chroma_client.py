@@ -321,10 +321,11 @@ class ChromaVectorStore:
             logger.warning(f"Error purging submission vectors for user_id={user_id}, submission_id={submission_id}: {e}")
             return 0
 
-    def delete_user_vectors(self, user_id: str) -> int:
+    def delete_user_vectors(self, user_id: str, raise_on_error: bool = False) -> int:
         """
         Deletes all vector chunks owned strictly by user_id.
         Safely clears user data without affecting other users.
+        When `raise_on_error=True`, propagates storage errors so callers can record cleanup-pending state.
         """
         self._ensure_store()
         try:
@@ -340,6 +341,8 @@ class ChromaVectorStore:
             return 0
         except Exception as e:
             logger.warning(f"Error purging vectors for user_id={user_id}: {e}")
+            if raise_on_error:
+                raise
             return 0
 
     def delete_user_platform_vectors(self, user_id: str, platform: str) -> int:

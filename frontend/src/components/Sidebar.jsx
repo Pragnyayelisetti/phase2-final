@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   LayoutDashboard,
   UserCheck,
@@ -8,230 +9,333 @@ import {
   Terminal,
   Search,
   Users,
+  CalendarCheck,
+  BarChart3,
+  Brain,
+  History,
+  Settings,
+  Globe,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { SUPPORTED_LANGUAGES } from '../i18n';
 
-const Sidebar = ({ activeTab, setActiveTab }) => {
+const Sidebar = ({ activeTab, setActiveTab, isOpen = false, onClose }) => {
   const { logout, user } = useAuth();
+  const { t, i18n } = useTranslation();
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && onClose) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   const personalItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'profiles', label: 'My Profiles', icon: UserCheck },
-    { id: 'submissions', label: 'My Submissions', icon: Database },
-    { id: 'search', label: 'Semantic Search', icon: Search },
-    { id: 'chat', label: 'Knowledge Chat', icon: MessageSquareCode },
+    { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard, tour: 'nav-dashboard' },
+    { id: 'profiles', label: t('nav.profiles'), icon: UserCheck, tour: 'nav-profiles' },
+    { id: 'submissions', label: t('nav.submissions'), icon: Database, tour: 'nav-submissions' },
+    { id: 'practice-plan', label: t('nav.practicePlan'), icon: CalendarCheck, tour: 'nav-practice-plan', badge: '14d', badgeBg: 'linear-gradient(135deg, #059669, #047857)' },
+    { id: 'topic-mastery', label: t('nav.topicMastery'), icon: Brain, tour: 'nav-topic-mastery', badge: 'R2', badgeBg: 'linear-gradient(135deg, #6d28d9, #4f46e5)' },
+    { id: 'coding-report', label: t('nav.codingReport'), icon: BarChart3, badge: 'PDF', badgeBg: 'linear-gradient(135deg, #2563eb, #4f46e5)' },
+    { id: 'sync-history', label: t('nav.syncHistory'), icon: History, badge: 'R3', badgeBg: 'linear-gradient(135deg, #0284c7, #0369a1)' },
+    { id: 'search', label: t('nav.search'), icon: Search, badge: 'Vector', badgeBg: 'linear-gradient(135deg, #4f46e5, #0e7490)' },
+    { id: 'chat', label: t('nav.chat'), icon: MessageSquareCode, tour: 'nav-chat', badge: 'RAG', badgeBg: 'linear-gradient(135deg, #be185d, #6d28d9)' },
+    { id: 'account', label: t('nav.account'), icon: Settings, badge: 'R4', badgeBg: 'linear-gradient(135deg, #dc2626, #991b1b)' },
   ];
 
   const externalItems = [
-    { id: 'public-search', label: 'Friends / Public Profiles', icon: Users },
+    { id: 'public-search', label: t('nav.publicSearch'), icon: Users, badge: t('nav.badgePublic'), badgeBg: 'linear-gradient(135deg, #059669, #0e7490)' },
   ];
 
+  const handleSelectTab = (id) => {
+    setActiveTab(id);
+    if (onClose) onClose();
+  };
+
+  const handleLanguageChange = (e) => {
+    i18n.changeLanguage(e.target.value);
+  };
+
   return (
-    <aside style={styles.sidebar}>
-      {/* Brand Header */}
-      <div style={styles.brand}>
-        <div style={styles.logoBadge}>
-          <Terminal size={22} color="#6366f1" />
-        </div>
-        <div>
-          <h2 style={styles.brandTitle}>CP Retrieval</h2>
-          <p style={styles.brandSubtitle}>Knowledge System</p>
-        </div>
-      </div>
-
-      {/* Navigation Sections */}
-      <nav style={styles.nav}>
-        <div style={styles.sectionHeader}>PERSONAL KNOWLEDGE SYSTEM</div>
-        {personalItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              style={{
-                ...styles.navItem,
-                ...(isActive ? styles.navItemActive : {}),
-              }}
-            >
-              <Icon size={18} color={isActive ? '#6366f1' : '#9ca3af'} />
-              <span>{item.label}</span>
-              {item.id === 'search' && (
-                <span style={{ ...styles.betaTag, background: 'linear-gradient(135deg, #6366f1, #06b6d4)' }}>
-                  Vector
-                </span>
-              )}
-              {item.id === 'chat' && (
-                <span style={styles.betaTag}>RAG</span>
-              )}
-            </button>
-          );
-        })}
-
-        <div style={{ ...styles.sectionHeader, marginTop: '1.25rem' }}>EXTERNAL / PUBLIC</div>
-        {externalItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              style={{
-                ...styles.navItem,
-                ...(isActive ? styles.navItemActive : {}),
-              }}
-            >
-              <Icon size={18} color={isActive ? '#6366f1' : '#9ca3af'} />
-              <span>{item.label}</span>
-              <span style={{ ...styles.betaTag, background: 'linear-gradient(135deg, #10b981, #06b6d4)' }}>
-                Public
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* User Footer & Logout */}
-      <div style={styles.footer}>
-        <div style={styles.userInfo}>
-          <div style={styles.avatar}>
-            {user?.username?.substring(0, 2).toUpperCase() || 'CP'}
+    <>
+      {isOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        id="app-sidebar"
+        className={`app-sidebar ${isOpen ? 'is-open' : ''}`}
+        aria-label={t('nav.personalSection')}
+      >
+        {/* Brand Header */}
+        <div style={styles.brand}>
+          <div style={styles.logoBadge} aria-hidden="true">
+            <Terminal size={22} color="#818cf8" />
           </div>
-          <div style={{ overflow: 'hidden' }}>
-            <div style={styles.userName}>{user?.username || 'User'}</div>
-            <div style={styles.userEmail}>{user?.email}</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={styles.brandTitle}>{t('app.brandTitle')}</div>
+            <div style={styles.brandSubtitle}>{t('app.brandSubtitle')}</div>
           </div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={onClose}
+            aria-label={t('app.closeMenu')}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
-        <button onClick={logout} style={styles.logoutBtn} title="Sign Out">
-          <LogOut size={16} />
-          <span>Logout</span>
-        </button>
-      </div>
-    </aside>
+
+        {/* UI Language Selector */}
+        <div style={styles.langBox}>
+          <label htmlFor="sidebar-ui-language" style={styles.langLabel}>
+            <Globe size={13} color="#38bdf8" aria-hidden="true" />
+            <span>{t('app.uiLanguage')}</span>
+          </label>
+          <select
+            id="sidebar-ui-language"
+            value={i18n.resolvedLanguage || i18n.language || 'en'}
+            onChange={handleLanguageChange}
+            style={styles.langSelect}
+            aria-label={t('app.uiLanguage')}
+          >
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Navigation Sections */}
+        <nav style={styles.nav} aria-label={t('nav.mainNavigation')}>
+          <div style={styles.sectionHeader}>{t('nav.personalSection')}</div>
+          {personalItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-tour={item.tour || undefined}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => handleSelectTab(item.id)}
+                style={{
+                  ...styles.navItem,
+                  ...(isActive ? styles.navItemActive : {}),
+                }}
+              >
+                <Icon size={17} color={isActive ? '#a5b4fc' : '#cbd5e1'} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span style={{ minWidth: 0 }}>{item.label}</span>
+                {item.badge && (
+                  <span style={{ ...styles.betaTag, background: item.badgeBg }}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div style={{ ...styles.sectionHeader, marginTop: '1rem' }}>{t('nav.externalSection')}</div>
+          {externalItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => handleSelectTab(item.id)}
+                style={{
+                  ...styles.navItem,
+                  ...(isActive ? styles.navItemActive : {}),
+                }}
+              >
+                <Icon size={17} color={isActive ? '#a5b4fc' : '#cbd5e1'} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span style={{ minWidth: 0 }}>{item.label}</span>
+                {item.badge && (
+                  <span style={{ ...styles.betaTag, background: item.badgeBg }}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* User Footer & Logout */}
+        <div style={styles.footer}>
+          <div style={styles.userInfo}>
+            <div style={styles.avatar} aria-hidden="true">
+              {user?.username?.substring(0, 2).toUpperCase() || 'CP'}
+            </div>
+            <div style={{ overflow: 'hidden', minWidth: 0 }}>
+              <div style={styles.userName}>{user?.username || t('nav.defaultUser')}</div>
+              <div style={styles.userEmail}>{user?.email}</div>
+            </div>
+          </div>
+          <button type="button" onClick={logout} style={styles.logoutBtn}>
+            <LogOut size={16} aria-hidden="true" />
+            <span>{t('nav.logout')}</span>
+          </button>
+        </div>
+      </aside>
+    </>
   );
 };
 
 const styles = {
-  sidebar: {
-    width: '260px',
-    backgroundColor: '#0f172a',
-    borderRight: '1px solid rgba(255, 255, 255, 0.08)',
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100vh',
-    position: 'sticky',
-    top: 0,
-    padding: '1.25rem 1rem',
-    zIndex: 20,
-  },
   brand: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.75rem',
-    paddingBottom: '1.25rem',
-    marginBottom: '1rem',
-    borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+    gap: '0.7rem',
+    paddingBottom: '1rem',
+    marginBottom: '0.85rem',
+    borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
   },
   logoBadge: {
-    width: '40px',
-    height: '40px',
+    width: '38px',
+    height: '38px',
     borderRadius: '10px',
-    background: 'rgba(99, 102, 241, 0.15)',
+    background: 'rgba(99, 102, 241, 0.18)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    border: '1px solid rgba(99, 102, 241, 0.3)',
+    border: '1px solid rgba(129, 140, 248, 0.4)',
+    flexShrink: 0,
   },
   brandTitle: {
-    fontSize: '1.1rem',
+    fontSize: '1.05rem',
     fontWeight: '700',
     color: '#f9fafb',
     lineHeight: 1.2,
   },
   brandSubtitle: {
-    fontSize: '0.75rem',
-    color: '#9ca3af',
+    fontSize: '0.72rem',
+    color: '#cbd5e1',
+  },
+  langBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.3rem',
+    marginBottom: '0.85rem',
+    padding: '0.55rem 0.6rem',
+    borderRadius: '8px',
+    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+    border: '1px solid rgba(255, 255, 255, 0.12)',
+  },
+  langLabel: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.35rem',
+    fontSize: '0.7rem',
+    fontWeight: '600',
+    color: '#cbd5e1',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+  },
+  langSelect: {
+    width: '100%',
+    minHeight: '36px',
+    backgroundColor: '#1e293b',
+    color: '#f9fafb',
+    border: '1px solid rgba(255, 255, 255, 0.2)',
+    borderRadius: '6px',
+    padding: '0.35rem 0.5rem',
+    fontSize: '0.82rem',
+    cursor: 'pointer',
   },
   nav: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.4rem',
+    gap: '0.3rem',
     flex: 1,
   },
   sectionHeader: {
     fontSize: '0.68rem',
     fontWeight: '700',
-    color: '#64748b',
-    letterSpacing: '0.08em',
-    padding: '0.4rem 0.5rem',
-    marginBottom: '0.2rem',
+    color: '#94a3b8',
+    letterSpacing: '0.06em',
+    padding: '0.3rem 0.45rem',
+    marginBottom: '0.15rem',
   },
   navItem: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.75rem',
-    padding: '0.7rem 0.85rem',
+    gap: '0.65rem',
+    padding: '0.6rem 0.75rem',
+    minHeight: '40px',
     borderRadius: '8px',
     backgroundColor: 'transparent',
-    color: '#9ca3af',
+    color: '#cbd5e1',
     border: 'none',
     cursor: 'pointer',
-    fontSize: '0.88rem',
+    fontSize: '0.86rem',
     fontWeight: '500',
     textAlign: 'left',
-    transition: 'all 0.2s ease',
+    width: '100%',
+    transition: 'background-color 0.15s ease',
   },
   navItemActive: {
-    backgroundColor: 'rgba(99, 102, 241, 0.15)',
-    color: '#f9fafb',
-    borderLeft: '3px solid #6366f1',
+    backgroundColor: 'rgba(99, 102, 241, 0.22)',
+    color: '#ffffff',
+    borderLeft: '3px solid #818cf8',
     fontWeight: '600',
   },
   betaTag: {
     marginLeft: 'auto',
-    fontSize: '0.65rem',
+    fontSize: '0.64rem',
     fontWeight: '700',
-    padding: '0.15rem 0.4rem',
+    padding: '0.12rem 0.4rem',
     borderRadius: '4px',
-    background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
-    color: '#fff',
+    color: '#ffffff',
+    flexShrink: 0,
   },
   footer: {
-    paddingTop: '1rem',
-    borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+    paddingTop: '0.9rem',
+    marginTop: '0.75rem',
+    borderTop: '1px solid rgba(255, 255, 255, 0.1)',
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.75rem',
+    gap: '0.65rem',
   },
   userInfo: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.65rem',
+    gap: '0.6rem',
   },
   avatar: {
-    width: '36px',
-    height: '36px',
+    width: '34px',
+    height: '34px',
     borderRadius: '50%',
-    background: 'linear-gradient(135deg, #6366f1, #06b6d4)',
-    color: '#fff',
+    background: 'linear-gradient(135deg, #4f46e5, #0284c7)',
+    color: '#ffffff',
     fontWeight: '700',
-    fontSize: '0.85rem',
+    fontSize: '0.82rem',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   userName: {
-    fontSize: '0.85rem',
+    fontSize: '0.84rem',
     fontWeight: '600',
-    color: '#f3f4f6',
+    color: '#f9fafb',
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
     overflow: 'hidden',
   },
   userEmail: {
-    fontSize: '0.7rem',
-    color: '#6b7280',
+    fontSize: '0.72rem',
+    color: '#cbd5e1',
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
     overflow: 'hidden',
@@ -242,15 +346,15 @@ const styles = {
     justifyContent: 'center',
     gap: '0.5rem',
     width: '100%',
+    minHeight: '40px',
     padding: '0.5rem',
     borderRadius: '6px',
-    background: 'rgba(239, 68, 68, 0.1)',
-    color: '#f87171',
-    border: '1px solid rgba(239, 68, 68, 0.2)',
-    fontSize: '0.8rem',
-    fontWeight: '500',
+    background: 'rgba(239, 68, 68, 0.16)',
+    color: '#fecaca',
+    border: '1px solid rgba(248, 113, 113, 0.35)',
+    fontSize: '0.82rem',
+    fontWeight: '600',
     cursor: 'pointer',
-    transition: 'all 0.2s',
   },
 };
 

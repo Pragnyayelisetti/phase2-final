@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { submissionApi } from '../services/api';
 import SubmissionsTable from '../components/SubmissionsTable';
 import CodeViewerModal from '../components/CodeViewerModal';
-import { Database, Download } from 'lucide-react';
+import { Database } from 'lucide-react';
 
 const SubmissionsPage = () => {
+  const { t } = useTranslation();
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,8 +17,8 @@ const SubmissionsPage = () => {
     try {
       const data = await submissionApi.getSubmissions({ limit: 500 });
       setSubmissions(data);
-    } catch (err) {
-      setError('Failed to fetch user submissions.');
+    } catch {
+      setError(t('common.error'));
     } finally {
       setLoading(false);
     }
@@ -39,12 +41,10 @@ const SubmissionsPage = () => {
       <div style={styles.header}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Database size={24} color="#6366f1" />
-            <h1 style={styles.title}>Submissions Explorer</h1>
+            <Database size={24} color="#818cf8" aria-hidden="true" />
+            <h1 style={styles.title}>{t('submissions.title')}</h1>
           </div>
-          <p style={styles.subtitle}>
-            Browse, search, and filter your user-scoped competitive programming history.
-          </p>
+          <p style={styles.subtitle}>{t('submissions.subtitle')}</p>
         </div>
       </div>
 

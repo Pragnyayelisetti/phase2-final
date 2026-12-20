@@ -1,0 +1,71 @@
+{
+  "environment": {
+    "timestamp_utc": "2026-12-20T02:52:47.986384+00:00",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.5",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "cpu_count": 12,
+    "ram_gb": 7.65,
+    "dataset_type": "SYNTHETIC_BENCHMARK_DATA (deterministic seed=42, isolated temp DB & ChromaDB)"
+  },
+  "setup": {
+    "submissions_seeded": 2000,
+    "vectors_upserted": 2000,
+    "db_seed_seconds": 0.22,
+    "embedding_seconds": 183.77,
+    "chroma_upsert_seconds": 4.93,
+    "total_setup_seconds": 188.92
+  },
+  "benchmarks": {
+    "semantic_search": {
+      "requests": 50,
+      "succeeded": 50,
+      "failed": 0,
+      "error_rate_pct": 0.0,
+      "min_ms": 63.02,
+      "mean_ms": 89.7,
+      "p50_ms": 83.01,
+      "p95_ms": 156.65,
+      "p99_ms": 177.96,
+      "max_ms": 188.32,
+      "name": "Semantic Search (2,000 indexed submissions)",
+      "warmup": 5,
+      "target_p95_ms": 300.0,
+      "status": "PASS"
+    },
+    "mock_rag_chat": {
+      "requests": 20,
+      "succeeded": 20,
+      "failed": 0,
+      "error_rate_pct": 0.0,
+      "min_ms": 1876.63,
+      "mean_ms": 2508.51,
+      "p50_ms": 2461.57,
+      "p95_ms": 3016.51,
+      "p99_ms": 3209.13,
+      "max_ms": 3257.28,
+      "name": "Mock-mode RAG Chat (retrieval + reranker + citation check)",
+      "warmup": 3,
+      "target_p95_ms": 1500.0,
+      "status": "FAIL"
+    },
+    "real_llm_chat": {
+      "requests": 5,
+      "succeeded": 5,
+      "failed": 0,
+      "error_rate_pct": 0.0,
+      "min_ms": 3968.85,
+      "mean_ms": 4715.19,
+      "p50_ms": 4995.86,
+      "p95_ms": 5302.84,
+      "p99_ms": 5363.31,
+      "max_ms": 5378.43,
+      "name": "Real-LLM RAG Chat (gemini/gemini-3.5-flash-lite)",
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "warmup": 0,
+      "target_p95_ms": 6000.0,
+      "status": "PASS"
+    }
+  }
+}

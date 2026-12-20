@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 const DEFAULT_PALETTE = [
   '#10b981',
@@ -10,9 +11,10 @@ const DEFAULT_PALETTE = [
   '#64748b',
 ];
 
-export const VerticalBarChart = ({ data = [], color = '#6366f1', height = 220, emptyText = 'No data available' }) => {
+export const VerticalBarChart = ({ data = [], color = '#6366f1', height = 220, emptyText }) => {
+  const { t } = useTranslation();
   if (!data.length || data.every((d) => (d.value || 0) === 0)) {
-    return <div style={{ ...styles.empty, height }}>{emptyText}</div>;
+    return <div style={{ ...styles.empty, height }}>{emptyText || t('charts.noData')}</div>;
   }
 
   const maxVal = Math.max(...data.map((d) => d.value || 0), 1);
@@ -83,9 +85,10 @@ export const VerticalBarChart = ({ data = [], color = '#6366f1', height = 220, e
   );
 };
 
-export const HorizontalBarChart = ({ data = [], color = '#06b6d4', emptyText = 'No topic metadata available' }) => {
+export const HorizontalBarChart = ({ data = [], color = '#06b6d4', emptyText }) => {
+  const { t } = useTranslation();
   if (!data.length) {
-    return <div style={{ ...styles.empty, height: 140 }}>{emptyText}</div>;
+    return <div style={{ ...styles.empty, height: 140 }}>{emptyText || t('charts.noTopicData')}</div>;
   }
 
   const maxVal = Math.max(...data.map((d) => d.value || 0), 1);
@@ -96,7 +99,7 @@ export const HorizontalBarChart = ({ data = [], color = '#06b6d4', emptyText = '
         const val = item.value || 0;
         const pct = Math.max(val > 0 ? 3 : 0, Math.round((val / maxVal) * 100));
         return (
-          <div key={item.label} style={styles.hbarRow} title={`${item.label}: ${val} solved`}>
+          <div key={item.label} style={styles.hbarRow} title={t('charts.solvedTooltip', { label: item.label, value: val })}>
             <div style={styles.hbarLabel}>{item.label}</div>
             <div style={styles.hbarTrack}>
               <div
@@ -115,10 +118,11 @@ export const HorizontalBarChart = ({ data = [], color = '#06b6d4', emptyText = '
   );
 };
 
-export const DonutChart = ({ data = [], size = 180, emptyText = 'No verdict data' }) => {
+export const DonutChart = ({ data = [], size = 180, emptyText }) => {
+  const { t } = useTranslation();
   const total = data.reduce((acc, d) => acc + (d.value || 0), 0);
   if (!data.length || total === 0) {
-    return <div style={{ ...styles.empty, height: size }}>{emptyText}</div>;
+    return <div style={{ ...styles.empty, height: size }}>{emptyText || t('charts.noVerdictData')}</div>;
   }
 
   const radius = 64;
@@ -165,8 +169,8 @@ export const DonutChart = ({ data = [], size = 180, emptyText = 'No verdict data
         <text x={cx} y={cy - 4} textAnchor="middle" fill="#f9fafb" fontSize="20" fontWeight="800">
           {total}
         </text>
-        <text x={cx} y={cy + 14} textAnchor="middle" fill="#9ca3af" fontSize="10.5">
-          Total Subs
+        <text x={cx} y={cy + 14} textAnchor="middle" fill="#cbd5e1" fontSize="10.5">
+          {t('charts.totalSubs')}
         </text>
       </svg>
 
@@ -185,9 +189,10 @@ export const DonutChart = ({ data = [], size = 180, emptyText = 'No verdict data
   );
 };
 
-export const TrendLineChart = ({ data = [], height = 220, emptyText = 'No activity data available' }) => {
+export const TrendLineChart = ({ data = [], height = 220, emptyText }) => {
+  const { t } = useTranslation();
   if (!data.length) {
-    return <div style={{ ...styles.empty, height }}>{emptyText}</div>;
+    return <div style={{ ...styles.empty, height }}>{emptyText || t('charts.noActivityData')}</div>;
   }
 
   const maxVal = Math.max(...data.map((d) => d.total || 0), 1);
@@ -215,10 +220,10 @@ export const TrendLineChart = ({ data = [], height = 220, emptyText = 'No activi
     <div style={styles.wrap}>
       <div style={styles.lineLegend}>
         <span style={styles.lineLegendItem}>
-          <span style={{ ...styles.lineSwatch, background: '#818cf8' }} /> Total Submissions
+          <span style={{ ...styles.lineSwatch, background: '#818cf8' }} /> {t('charts.totalSubmissions')}
         </span>
         <span style={styles.lineLegendItem}>
-          <span style={{ ...styles.lineSwatch, background: '#34d399' }} /> Accepted Submissions
+          <span style={{ ...styles.lineSwatch, background: '#34d399' }} /> {t('charts.acceptedSubmissions')}
         </span>
       </div>
       <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
@@ -244,10 +249,10 @@ export const TrendLineChart = ({ data = [], height = 220, emptyText = 'No activi
         {data.map((d, i) => (
           <g key={d.label}>
             <circle cx={getX(i)} cy={getY(d.total || 0)} r="4" fill="#818cf8">
-              <title>{`${d.label}: ${d.total} total, ${d.accepted} accepted`}</title>
+              <title>{t('charts.trendTotalTooltip', { label: d.label, total: d.total, accepted: d.accepted })}</title>
             </circle>
             <circle cx={getX(i)} cy={getY(d.accepted || 0)} r="3.5" fill="#34d399">
-              <title>{`${d.label}: ${d.accepted} accepted`}</title>
+              <title>{t('charts.trendAcceptedTooltip', { label: d.label, accepted: d.accepted })}</title>
             </circle>
             {(i % labelStride === 0 || i === data.length - 1) && (
               <text x={getX(i)} y={svgH - padB + 18} textAnchor="middle" fill="#9ca3af" fontSize="10.5">

@@ -1,0 +1,51 @@
+# Render Blueprint for CodeRecall AI Backend (FastAPI)
+# Docs: https://render.com/docs/blueprint-spec
+# NOTE: On Render's Free Tier, local disk is EPHEMERAL — SQLite & local ChromaDB files
+# reset on redeploy/spin-down. For production persistence, attach a Render Persistent Disk
+# (Starter plan+) or configure managed PostgreSQL (DATABASE_URL) and external vector storage.
+
+services:
+  - type: web
+    name: coderecall-ai-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_ISSUER
+        value: coderecall-ai
+      - key: JWT_AUDIENCE
+        value: coderecall-ai-client
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "7"
+      - key: REFRESH_COOKIE_SECURE
+        value: "true"
+      - key: REFRESH_COOKIE_SAMESITE
+        value: none
+      - key: FRONTEND_ORIGINS
+        sync: false # Set to exact Vercel/Netlify URL, e.g. https://coderecall-ai.vercel.app
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_API_KEY
+        sync: false # Supply in Render Dashboard -> Environment
+      - key: ENABLE_RERANKER
+        value: "true"
+      - key: SYNC_SCHEDULER_ENABLED
+        value: "true"
+      - key: SYNC_INTERVAL_MINUTES
+        value: "5"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_STORAGE_URI
+        value: memory:// # Switch to redis://... for multi-worker deployments
+      - key: DATABASE_URL
+        sync: false # Default sqlite:////app/backend/data/app.db OR managed Postgres URL

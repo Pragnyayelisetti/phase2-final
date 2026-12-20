@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { platformApi } from '../services/api';
 import {
@@ -15,6 +16,7 @@ import {
 
 const OnboardingPage = ({ onComplete }) => {
   const { user } = useAuth();
+  const { t } = useTranslation();
 
   const [cfHandle, setCfHandle] = useState('');
   const [cfApiKey, setCfApiKey] = useState('');
@@ -77,7 +79,7 @@ const OnboardingPage = ({ onComplete }) => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to connect ${platform} profile.`;
+        msg = err.message || t('onboarding.connectFailed', { platform });
       }
       setErrorMap((prev) => ({ ...prev, [platform]: msg }));
     } finally {
@@ -91,41 +93,39 @@ const OnboardingPage = ({ onComplete }) => {
         {/* Header */}
         <div style={styles.header}>
           <div style={styles.iconCircle}>
-            <Sparkles size={28} color="#6366f1" />
+            <Sparkles size={28} color="#6366f1" aria-hidden="true" />
           </div>
           <div>
-            <h1 style={styles.title}>Connect Your Coding Profiles</h1>
-            <p style={styles.subtitle}>These should be YOUR usernames.</p>
+            <h1 style={styles.title}>{t('onboarding.title')}</h1>
+            <p style={styles.subtitle}>{t('onboarding.subtitle')}</p>
           </div>
         </div>
 
         <div style={styles.bannerNote}>
-          <ShieldCheck size={18} color="#34d399" />
-          <span>
-            Connect any profile now. Profiles validate independently. Click <strong>Continue</strong> when ready.
-          </span>
+          <ShieldCheck size={18} color="#34d399" aria-hidden="true" />
+          <span>{t('onboarding.bannerNote')}</span>
         </div>
 
         {/* Connected Summary */}
         {(connectedProfiles.codeforces || connectedProfiles.leetcode || connectedProfiles.codechef) && (
           <div style={styles.myProfilesSummary}>
-            <span style={styles.summaryTitle}>MY PROFILES</span>
+            <span style={styles.summaryTitle}>{t('onboarding.myProfiles')}</span>
             {connectedProfiles.codeforces && (
               <div style={styles.summaryRow}>
                 <span>Codeforces → <strong>{connectedProfiles.codeforces}</strong></span>
-                <span style={styles.connectedBadge}><CheckCircle size={14} /> Connected</span>
+                <span style={styles.connectedBadge}><CheckCircle size={14} aria-hidden="true" /> {t('onboarding.connected')}</span>
               </div>
             )}
             {connectedProfiles.leetcode && (
               <div style={styles.summaryRow}>
                 <span>LeetCode → <strong>{connectedProfiles.leetcode}</strong></span>
-                <span style={styles.connectedBadge}><CheckCircle size={14} /> Connected</span>
+                <span style={styles.connectedBadge}><CheckCircle size={14} aria-hidden="true" /> {t('onboarding.connected')}</span>
               </div>
             )}
             {connectedProfiles.codechef && (
               <div style={styles.summaryRow}>
                 <span>CodeChef → <strong>{connectedProfiles.codechef}</strong></span>
-                <span style={styles.connectedBadge}><CheckCircle size={14} /> Connected</span>
+                <span style={styles.connectedBadge}><CheckCircle size={14} aria-hidden="true" /> {t('onboarding.connected')}</span>
               </div>
             )}
           </div>
@@ -136,13 +136,14 @@ const OnboardingPage = ({ onComplete }) => {
           {/* Codeforces */}
           <div style={styles.fieldGroup}>
             <div style={styles.fieldLabelRow}>
-              <Flame size={16} color="#f59e0b" />
-              <span style={styles.fieldTitle}>Codeforces</span>
+              <Flame size={16} color="#f59e0b" aria-hidden="true" />
+              <label htmlFor="onb-cf-handle" style={styles.fieldTitle}>Codeforces</label>
             </div>
             <div style={styles.inputRow}>
               <input
+                id="onb-cf-handle"
                 type="text"
-                placeholder="Codeforces handle (e.g. Jyoascoder)"
+                placeholder={t('onboarding.cfPlaceholder')}
                 value={cfHandle}
                 onChange={(e) => setCfHandle(e.target.value)}
                 className="input-field"
@@ -155,30 +156,32 @@ const OnboardingPage = ({ onComplete }) => {
                 className="btn-secondary"
                 style={{ minWidth: '95px' }}
               >
-                {connectingPlatform === 'codeforces' ? 'Validating...' : 'Connect'}
+                {connectingPlatform === 'codeforces' ? t('onboarding.validating') : t('onboarding.connect')}
               </button>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.2rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
               <input
                 type="text"
-                placeholder="Optional API Key"
+                aria-label={t('onboarding.optionalApiKey')}
+                placeholder={t('onboarding.optionalApiKey')}
                 value={cfApiKey}
                 onChange={(e) => setCfApiKey(e.target.value)}
                 className="input-field"
-                style={{ fontSize: '0.78rem' }}
+                style={{ fontSize: '0.78rem', flex: 1, minWidth: '140px' }}
               />
               <input
                 type="password"
-                placeholder="Optional API Secret"
+                aria-label={t('onboarding.optionalApiSecret')}
+                placeholder={t('onboarding.optionalApiSecret')}
                 value={cfApiSecret}
                 onChange={(e) => setCfApiSecret(e.target.value)}
                 className="input-field"
-                style={{ fontSize: '0.78rem' }}
+                style={{ fontSize: '0.78rem', flex: 1, minWidth: '140px' }}
               />
             </div>
             {errorMap.codeforces && (
-              <div style={styles.errorText}>
-                <AlertCircle size={14} /> <span>{errorMap.codeforces}</span>
+              <div style={styles.errorText} role="alert">
+                <AlertCircle size={14} aria-hidden="true" /> <span>{errorMap.codeforces}</span>
               </div>
             )}
           </div>
@@ -186,13 +189,14 @@ const OnboardingPage = ({ onComplete }) => {
           {/* LeetCode */}
           <div style={styles.fieldGroup}>
             <div style={styles.fieldLabelRow}>
-              <Code size={16} color="#fbbf24" />
-              <span style={styles.fieldTitle}>LeetCode</span>
+              <Code size={16} color="#fbbf24" aria-hidden="true" />
+              <label htmlFor="onb-lc-handle" style={styles.fieldTitle}>LeetCode</label>
             </div>
             <div style={styles.inputRow}>
               <input
+                id="onb-lc-handle"
                 type="text"
-                placeholder="LeetCode username (e.g. Pragnya)"
+                placeholder={t('onboarding.lcPlaceholder')}
                 value={lcHandle}
                 onChange={(e) => setLcHandle(e.target.value)}
                 className="input-field"
@@ -205,12 +209,12 @@ const OnboardingPage = ({ onComplete }) => {
                 className="btn-secondary"
                 style={{ minWidth: '95px' }}
               >
-                {connectingPlatform === 'leetcode' ? 'Validating...' : 'Connect'}
+                {connectingPlatform === 'leetcode' ? t('onboarding.validating') : t('onboarding.connect')}
               </button>
             </div>
             {errorMap.leetcode && (
-              <div style={styles.errorText}>
-                <AlertCircle size={14} /> <span>{errorMap.leetcode}</span>
+              <div style={styles.errorText} role="alert">
+                <AlertCircle size={14} aria-hidden="true" /> <span>{errorMap.leetcode}</span>
               </div>
             )}
           </div>
@@ -218,13 +222,14 @@ const OnboardingPage = ({ onComplete }) => {
           {/* CodeChef */}
           <div style={styles.fieldGroup}>
             <div style={styles.fieldLabelRow}>
-              <Database size={16} color="#34d399" />
-              <span style={styles.fieldTitle}>CodeChef</span>
+              <Database size={16} color="#34d399" aria-hidden="true" />
+              <label htmlFor="onb-cc-handle" style={styles.fieldTitle}>CodeChef</label>
             </div>
             <div style={styles.inputRow}>
               <input
+                id="onb-cc-handle"
                 type="text"
-                placeholder="CodeChef username (e.g. chef_user)"
+                placeholder={t('onboarding.ccPlaceholder')}
                 value={ccHandle}
                 onChange={(e) => setCcHandle(e.target.value)}
                 className="input-field"
@@ -237,12 +242,12 @@ const OnboardingPage = ({ onComplete }) => {
                 className="btn-secondary"
                 style={{ minWidth: '95px' }}
               >
-                {connectingPlatform === 'codechef' ? 'Validating...' : 'Connect'}
+                {connectingPlatform === 'codechef' ? t('onboarding.validating') : t('onboarding.connect')}
               </button>
             </div>
             {errorMap.codechef && (
-              <div style={styles.errorText}>
-                <AlertCircle size={14} /> <span>{errorMap.codechef}</span>
+              <div style={styles.errorText} role="alert">
+                <AlertCircle size={14} aria-hidden="true" /> <span>{errorMap.codechef}</span>
               </div>
             )}
           </div>
@@ -255,8 +260,8 @@ const OnboardingPage = ({ onComplete }) => {
               className="btn-primary"
               style={{ width: '100%', justifyContent: 'center', padding: '0.75rem' }}
             >
-              <span>Continue</span>
-              <ArrowRight size={18} />
+              <span>{t('onboarding.continue')}</span>
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
           </div>
         </div>

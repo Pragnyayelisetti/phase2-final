@@ -4,13 +4,29 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, File, Form, status
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Query, Request, UploadFile, File, Form, status
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-from app.config import USERS_DATA_DIR
+from app.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    CHAT_RATE_LIMIT,
+    CORS_ALLOW_HEADERS,
+    CORS_ALLOW_METHODS,
+    FRONTEND_ORIGINS,
+    LOGIN_RATE_LIMIT,
+    REFRESH_COOKIE_NAME,
+    REFRESH_COOKIE_SAMESITE,
+    REFRESH_COOKIE_SECURE,
+    REFRESH_RATE_LIMIT,
+    REFRESH_TOKEN_EXPIRE_DAYS,
+    REGISTER_RATE_LIMIT,
+    USERS_DATA_DIR,
+)
 from app.db import get_db, init_db
 from app.models.user import User
 from app.models.profile import PlatformProfile
@@ -18,6 +34,22 @@ from app.models.submission import SubmissionRecord
 from app.models.source_code import SubmissionSourceCode
 from app.auth.jwt import hash_password, verify_password, create_access_token
 from app.auth.dependencies import get_current_user
+from app.auth.sessions import (
+    RefreshTokenError,
+    RefreshTokenReuseError,
+    issue_refresh_session,
+    revoke_refresh_session,
+    rotate_refresh_session,
+)
+from app.security.account_deletion import (
+    delete_user_account,
+    retry_pending_account_cleanups,
+)
+from app.security.rate_limit import (
+    get_chat_rate_limit_key,
+    limiter,
+    rate_limit_exceeded_handler,
+)
 from app.collectors.codeforces import (
     CodeforcesCollector,
     CodeforcesAPIError,
@@ -34,6 +66,12 @@ from app.collectors.codechef import (
     CodeChefUserNotFoundError,
     CodeChefRateLimitError,
 )
+from app.collectors.atcoder import (
+    AtCoderCollector,
+    AtCoderAPIError,
+    AtCoderUserNotFoundError,
+    AtCoderRateLimitError,
+)
 from app.collectors.github import (
     GitHubCollector,
     GitHubAPIError,
@@ -47,12 +85,23 @@ from app.preprocessing.normalizer import (
     save_normalized_codeforces,
     normalize_leetcode_submissions,
     normalize_codechef_submissions,
+    normalize_atcoder_submissions,
 )
+from app.models.sync_history import PlatformSyncCursor, SyncHistoryRecord
+from app.sync.scheduler import (
+    get_scheduler_status,
+    shutdown_sync_scheduler,
+    start_sync_scheduler,
+)
+from app.sync.service import sync_user_platform
 from app.schema.auth import (
     UserRegisterRequest,
     UserLoginRequest,
     UserResponse,
     TokenResponse,
+    RefreshTokenRequest,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
 )
 from app.schema.profile import (
     ConnectProfileRequest,
@@ -80,6 +129,68 @@ from app.schema.rag import (
 )
 from app.rag.service import execute_rag_pipeline
 from app.services.llm import LLMServiceError
+from app.schema.practice_plan import (
+    GeneratePracticePlanRequest,
+    PracticePlanDetailResponse,
+    PracticePlanEligibilityResponse,
+    PracticePlanResponse,
+    PracticePlanTodayResponse,
+    RefreshProgressResponse,
+)
+from app.practice_plan.service import (
+    check_eligibility,
+    generate_practice_plan,
+    get_active_plan_response,
+    get_plan_by_id_response,
+    get_today_plan_response,
+    register_topic_mastery_provider,
+    sync_plan_completions_for_user,
+)
+from app.analytics.topic_mastery import (
+    get_single_topic_mastery,
+    get_topic_mastery_response,
+    r2_mastery_provider_for_r1,
+    recompute_and_persist_topic_mastery,
+)
+from app.schema.analytics import (
+    ActivityAnalyticsResponse,
+    ApproachAnalysisSummaryResponse,
+    ApproachExamplesResponse,
+    ApproachSuggestionItem,
+    AlgorithmApproachItem,
+    DifficultyAnalyticsResponse,
+    FullAnalyticsReportResponse,
+    InsightsAnalyticsResponse,
+    OverviewAnalyticsResponse,
+    PlatformsAnalyticsResponse,
+    TopicsAnalyticsResponse,
+)
+from app.analytics.service import (
+    compute_full_analytics,
+    get_activity_analytics,
+    get_difficulty_analytics,
+    get_insights_analytics,
+    get_overview_analytics,
+    get_platform_analytics,
+    get_topic_analytics,
+)
+from app.analytics.approach_analyzer import (
+    analyze_user_approaches,
+    get_algorithm_approach_detail,
+    get_approach_examples,
+    invalidate_approach_cache,
+)
+from app.analytics.github_sync_service import (
+    cleanup_user_github_analyses,
+    get_github_sync_status_response,
+    get_precomputed_algorithm_stats,
+    get_synced_github_solutions,
+    recompute_user_algorithm_stats,
+    run_github_sync_background,
+    sync_github_repository_solutions,
+)
+from app.models.github_analysis import GitHubSolutionAnalysis, GitHubSyncStatus
+from app.analytics.pdf_report import generate_performance_report_pdf
 from app.vectorstore import (
     index_submission_for_user,
     index_all_user_submissions,
@@ -112,9 +223,16 @@ def detect_language_from_filename(filename: str) -> str:
 async def lifespan(app: FastAPI):
     # Initialize relational database tables on startup (lightweight, <10ms, <1MB RAM)
     init_db()
+    # Connect R2 Topic Mastery scores directly into R1 Practice Plan weak-topic selection
+    register_topic_mastery_provider(r2_mastery_provider_for_r1)
+    # R3: Start automatic incremental background sync scheduler (skipped under pytest / disabled env)
+    start_sync_scheduler()
     # Note: EmbeddingService and ChromaDB are lazily loaded on first query to preserve memory
     # and guarantee that Render health checks pass immediately on boot.
-    yield
+    try:
+        yield
+    finally:
+        shutdown_sync_scheduler()
 
 
 app = FastAPI(
@@ -123,20 +241,49 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for local React development
+# R4: Attach SlowAPI rate limiter
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+# R4: Locked-down CORS (explicit origins from FRONTEND_ORIGINS, no wildcard regex)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=CORS_ALLOW_METHODS,
+    allow_headers=CORS_ALLOW_HEADERS,
 )
+
+
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        secure=REFRESH_COOKIE_SECURE,
+        samesite=REFRESH_COOKIE_SAMESITE,
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/api/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path="/api/auth",
+        httponly=True,
+        secure=REFRESH_COOKIE_SECURE,
+        samesite=REFRESH_COOKIE_SAMESITE,
+    )
+
+
+def _extract_refresh_token(request: Request, body: Optional[RefreshTokenRequest] = None) -> Optional[str]:
+    cookie_val = request.cookies.get(REFRESH_COOKIE_NAME)
+    if cookie_val:
+        return cookie_val.strip()
+    if body and body.refresh_token:
+        return body.refresh_token.strip()
+    return None
 
 
 @app.get("/health")
@@ -154,8 +301,14 @@ def health_check():
     response_model=TokenResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def register_user(req: UserRegisterRequest, db: Session = Depends(get_db)):
-    """Register a new user account."""
+@limiter.limit(REGISTER_RATE_LIMIT)
+def register_user(
+    request: Request,
+    response: Response,
+    req: UserRegisterRequest,
+    db: Session = Depends(get_db),
+):
+    """Register a new user account, enforcing password policy and issuing rotating refresh cookie."""
     existing_email = db.query(User).filter(User.email == req.email.lower()).first()
     if existing_email:
         raise HTTPException(
@@ -183,16 +336,27 @@ def register_user(req: UserRegisterRequest, db: Session = Depends(get_db)):
     db.refresh(user)
 
     access_token = create_access_token(subject=user.id)
+    raw_refresh, _ = issue_refresh_session(
+        db, user.id, device_info=request.headers.get("User-Agent")
+    )
+    _set_refresh_cookie(response, raw_refresh)
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
+        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user=UserResponse.model_validate(user),
     )
 
 
 @app.post("/api/auth/login", response_model=TokenResponse)
-def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
-    """Authenticate existing user and return JWT access token."""
+@limiter.limit(LOGIN_RATE_LIMIT)
+def login_user(
+    request: Request,
+    response: Response,
+    req: UserLoginRequest,
+    db: Session = Depends(get_db),
+):
+    """Authenticate existing user and issue short-lived JWT access token + HttpOnly refresh cookie."""
     login_val = req.email_or_username.lower().strip()
     user = (
         db.query(User)
@@ -208,11 +372,110 @@ def login_user(req: UserLoginRequest, db: Session = Depends(get_db)):
         )
 
     access_token = create_access_token(subject=user.id)
+    raw_refresh, _ = issue_refresh_session(
+        db, user.id, device_info=request.headers.get("User-Agent")
+    )
+    _set_refresh_cookie(response, raw_refresh)
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
+        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user=UserResponse.model_validate(user),
     )
+
+
+@app.post("/api/auth/refresh", response_model=TokenResponse)
+@limiter.limit(REFRESH_RATE_LIMIT)
+def refresh_access_token(
+    request: Request,
+    response: Response,
+    body: Optional[RefreshTokenRequest] = None,
+    db: Session = Depends(get_db),
+):
+    """Rotate refresh token, detect revoked-token reuse, and issue a fresh access token."""
+    raw_refresh = _extract_refresh_token(request, body)
+    if not raw_refresh:
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token missing. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        user_id, new_raw_refresh, _ = rotate_refresh_session(
+            db, raw_refresh, device_info=request.headers.get("User-Agent")
+        )
+    except (RefreshTokenReuseError, RefreshTokenError) as exc:
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account no longer exists.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    new_access = create_access_token(subject=user.id)
+    _set_refresh_cookie(response, new_raw_refresh)
+    return TokenResponse(
+        access_token=new_access,
+        token_type="bearer",
+        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=UserResponse.model_validate(user),
+    )
+
+
+@app.post("/api/auth/logout", status_code=status.HTTP_200_OK)
+def logout_user(
+    request: Request,
+    response: Response,
+    body: Optional[RefreshTokenRequest] = None,
+    db: Session = Depends(get_db),
+):
+    """Revoke current refresh token session and clear HttpOnly refresh cookie."""
+    raw_refresh = _extract_refresh_token(request, body)
+    if raw_refresh:
+        revoke_refresh_session(db, raw_refresh, reason="logout")
+    _clear_refresh_cookie(response)
+    return {"status": "logged_out", "message": "Signed out successfully."}
+
+
+@app.delete("/api/account", response_model=DeleteAccountResponse)
+def delete_my_account(
+    req: DeleteAccountRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Permanently delete ONLY the authenticated user's account and all owned data
+    (SQLite records, ChromaDB vectors, cached stats, local files, refresh sessions).
+    Requires current password and explicit confirmation='DELETE'.
+    """
+    if req.confirmation.strip() != "DELETE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Confirmation must equal 'DELETE' to permanently delete your account.",
+        )
+    if not verify_password(req.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Incorrect password. Account deletion aborted.",
+        )
+
+    result = delete_user_account(user_id=current_user.id, db=db)
+    _clear_refresh_cookie(response)
+
+    if result["status"] == "deleted_cleanup_pending":
+        return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=result)
+    return DeleteAccountResponse(**result)
 
 
 @app.get("/api/auth/me", response_model=UserResponse)
@@ -403,13 +666,13 @@ def sync_codeforces_submissions(
             detail="Please connect a Codeforces profile first before syncing.",
         )
 
-    collector = CodeforcesCollector()
     try:
-        raw_data = collector.fetch_submissions(
-            profile.handle,
+        res = sync_user_platform(
             user_id=current_user.id,
-            api_key=profile.api_key,
-            api_secret=profile.api_secret,
+            platform="codeforces",
+            db=db,
+            trigger_type="manual",
+            raise_on_error=True,
         )
     except CodeforcesUserNotFoundError as exc:
         raise HTTPException(
@@ -421,77 +684,16 @@ def sync_codeforces_submissions(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to fetch submissions from Codeforces: {exc}",
         )
-
-    normalized_list = normalize_codeforces_submissions(raw_data, user_id=current_user.id)
-
-    existing_ids = set(
-        row[0]
-        for row in db.query(SubmissionRecord.id)
-        .filter(
-            SubmissionRecord.user_id == current_user.id,
-            SubmissionRecord.platform == "codeforces",
-        )
-        .all()
-    )
-
-    new_records = []
-    for sub in normalized_list:
-        db_sub_id = f"{current_user.id}_{sub.id}"
-        if db_sub_id not in existing_ids:
-            record = SubmissionRecord(
-                id=db_sub_id,
-                user_id=current_user.id,
-                platform="codeforces",
-                problem_id=sub.problem_id,
-                problem_title=sub.problem_title,
-                problem_url=sub.problem_url,
-                submission_id=sub.submission_id,
-                submission_url=sub.submission_url,
-                language=sub.language,
-                verdict=sub.verdict,
-                time_complexity=sub.time_complexity,
-                space_complexity=sub.space_complexity,
-                difficulty=sub.difficulty,
-                tags=sub.tags,
-                execution_time_ms=sub.execution_time_ms,
-                memory_bytes=sub.memory_bytes,
-                submitted_at=sub.submitted_at,
-                code=sub.code,
-                code_source=sub.code_source,
-                notes=sub.notes,
-            )
-            db.add(record)
-            existing_ids.add(db_sub_id)
-            new_records.append(record)
-
-            # Auto-store & index authenticated API source code if returned by API
-            if sub.code_source == "api_authenticated" and sub.code and not sub.code.startswith("// Source code not provided"):
-                src_rec = SubmissionSourceCode(
-                    user_id=current_user.id,
-                    submission_id=sub.submission_id,
-                    language=sub.language,
-                    source_code=sub.code,
-                )
-                db.add(src_rec)
-
-    db.commit()
-
-    # Index authenticated source code into ChromaDB
-    for rec in new_records:
-        if rec.code_source == "api_authenticated" and rec.has_source_code:
-            try:
-                index_submission_for_user(user_id=current_user.id, submission_id=rec.submission_id, db=db)
-            except Exception:
-                pass
-
-    save_normalized_codeforces(current_user.id, profile.handle, normalized_list)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     return SyncResponse(
         platform="codeforces",
-        handle=profile.handle,
-        fetched_count=len(normalized_list),
-        new_synced_count=len(new_records),
-        message=f"Successfully synced {len(new_records)} new submissions for Codeforces handle '{profile.handle}'.",
+        handle=res["handle"],
+        fetched_count=res["fetched_count"],
+        new_synced_count=res["new_synced_count"],
+        message=res["message"],
+        plan_problems_completed=res.get("plan_problems_completed", 0),
     )
 
 
@@ -617,58 +819,32 @@ def sync_leetcode_submissions(
             detail="Please connect a LeetCode username first before syncing.",
         )
 
-    collector = LeetCodeCollector()
     try:
-        raw_data = collector.fetch_submissions(profile.handle, user_id=current_user.id)
+        res = sync_user_platform(
+            user_id=current_user.id,
+            platform="leetcode",
+            db=db,
+            trigger_type="manual",
+            raise_on_error=True,
+        )
+    except LeetCodeUserNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"LeetCode username '{profile.handle}' invalid: {exc}",
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to fetch submissions from LeetCode: {exc}",
         )
 
-    normalized_list = normalize_leetcode_submissions(raw_data, user_id=current_user.id)
-
-    existing_ids = set(
-        row[0]
-        for row in db.query(SubmissionRecord.id)
-        .filter(
-            SubmissionRecord.user_id == current_user.id,
-            SubmissionRecord.platform == "leetcode",
-        )
-        .all()
-    )
-
-    new_records = []
-    for sub in normalized_list:
-        db_sub_id = f"{current_user.id}_{sub.id}"
-        if db_sub_id not in existing_ids:
-            record = SubmissionRecord(
-                id=db_sub_id,
-                user_id=current_user.id,
-                platform="leetcode",
-                problem_id=sub.problem_id,
-                problem_title=sub.problem_title,
-                problem_url=sub.problem_url,
-                submission_id=sub.submission_id,
-                submission_url=sub.submission_url,
-                language=sub.language,
-                verdict=sub.verdict,
-                submitted_at=sub.submitted_at,
-                code=sub.code,
-                code_source=sub.code_source,
-            )
-            db.add(record)
-            existing_ids.add(db_sub_id)
-            new_records.append(record)
-
-    db.commit()
-
     return SyncResponse(
         platform="leetcode",
-        handle=profile.handle,
-        fetched_count=len(normalized_list),
-        new_synced_count=len(new_records),
-        message=f"Successfully synced {len(new_records)} new submissions for LeetCode user '{profile.handle}'.",
+        handle=res["handle"],
+        fetched_count=res["fetched_count"],
+        new_synced_count=res["new_synced_count"],
+        message=res["message"],
+        plan_problems_completed=res.get("plan_problems_completed", 0),
     )
 
 
@@ -799,23 +975,23 @@ def sync_codechef_submissions(
             detail="Please connect a CodeChef username first before syncing.",
         )
 
-    existing_sub_ids = set(
-        row[0]
-        for row in db.query(SubmissionRecord.submission_id)
-        .filter(
-            SubmissionRecord.user_id == current_user.id,
-            SubmissionRecord.platform == "codechef",
-        )
-        .all()
-    )
-
-    collector = CodeChefCollector()
     try:
-        raw_data = collector.fetch_submissions(profile.handle, user_id=current_user.id, existing_sub_ids=existing_sub_ids)
-    except CodeChefRateLimitError as exc:
+        res = sync_user_platform(
+            user_id=current_user.id,
+            platform="codechef",
+            db=db,
+            trigger_type="manual",
+            raise_on_error=True,
+        )
+    except CodeChefRateLimitError:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="CodeChef temporarily rate-limited this request. Please try again after a short wait.",
+        )
+    except CodeChefUserNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"CodeChef username '{profile.handle}' invalid: {exc}",
         )
     except Exception as exc:
         raise HTTPException(
@@ -823,49 +999,214 @@ def sync_codechef_submissions(
             detail=f"Failed to fetch submissions from CodeChef: {exc}",
         )
 
-    normalized_list = normalize_codechef_submissions(raw_data, user_id=current_user.id)
-
-    existing_db_ids = set(
-        row[0]
-        for row in db.query(SubmissionRecord.id)
-        .filter(
-            SubmissionRecord.user_id == current_user.id,
-            SubmissionRecord.platform == "codechef",
-        )
-        .all()
-    )
-
-    new_records = []
-    for sub in normalized_list:
-        db_sub_id = f"{current_user.id}_{sub.id}"
-        if db_sub_id not in existing_db_ids:
-            record = SubmissionRecord(
-                id=db_sub_id,
-                user_id=current_user.id,
-                platform="codechef",
-                problem_id=sub.problem_id,
-                problem_title=sub.problem_title,
-                problem_url=sub.problem_url,
-                submission_id=sub.submission_id,
-                submission_url=sub.submission_url,
-                language=sub.language,
-                verdict=sub.verdict,
-                submitted_at=sub.submitted_at,
-                code=sub.code,
-                code_source=sub.code_source,
-            )
-            db.add(record)
-            existing_db_ids.add(db_sub_id)
-            new_records.append(record)
-
-    db.commit()
-
     return SyncResponse(
         platform="codechef",
+        handle=res["handle"],
+        fetched_count=res["fetched_count"],
+        new_synced_count=res["new_synced_count"],
+        message=res["message"],
+        plan_problems_completed=res.get("plan_problems_completed", 0),
+    )
+
+
+# -----------------------------------------------------------------------------
+# ATCODER PLATFORM ENDPOINTS (USER-SCOPED, PUBLIC KENKOOOO API)
+# -----------------------------------------------------------------------------
+
+@app.post("/api/platforms/atcoder/connect", response_model=ProfileStatusResponse)
+def connect_atcoder_profile(
+    req: ConnectProfileRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Associate a public AtCoder handle with the authenticated user account and validate it."""
+    clean_handle = req.handle.strip()
+    collector = AtCoderCollector()
+    try:
+        clean_handle = collector.validate_handle(clean_handle)
+        # Validate connectivity using real public Kenkoooo API
+        collector.fetch_submissions(clean_handle, from_second=0, max_pages=1, user_id=current_user.id)
+    except AtCoderUserNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid AtCoder handle: {exc}",
+        )
+    except AtCoderRateLimitError:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="AtCoder Problems API temporarily rate-limited this request. Please try again shortly.",
+        )
+    except AtCoderAPIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"AtCoder API error: {exc}",
+        )
+
+    profile = (
+        db.query(PlatformProfile)
+        .filter(
+            PlatformProfile.user_id == current_user.id,
+            PlatformProfile.platform == "atcoder",
+        )
+        .first()
+    )
+
+    if profile:
+        if profile.handle.lower() != clean_handle.lower():
+            old_handle = profile.handle
+            old_subs = (
+                db.query(SubmissionRecord)
+                .filter(
+                    SubmissionRecord.user_id == current_user.id,
+                    SubmissionRecord.platform == "atcoder",
+                )
+                .all()
+            )
+            old_sub_ids = [s.id for s in old_subs]
+            if old_sub_ids:
+                db.query(SubmissionSourceCode).filter(
+                    SubmissionSourceCode.user_id == current_user.id,
+                    SubmissionSourceCode.submission_id.in_(old_sub_ids),
+                ).delete(synchronize_session=False)
+                db.query(SubmissionRecord).filter(
+                    SubmissionRecord.user_id == current_user.id,
+                    SubmissionRecord.platform == "atcoder",
+                ).delete(synchronize_session=False)
+                try:
+                    get_chroma_store().delete_user_platform_vectors(current_user.id, "atcoder")
+                except Exception:
+                    pass
+
+            # Reset incremental cursor for the new handle
+            db.query(PlatformSyncCursor).filter(
+                PlatformSyncCursor.user_id == current_user.id,
+                PlatformSyncCursor.platform == "atcoder",
+            ).delete(synchronize_session=False)
+
+            old_raw_path = USERS_DATA_DIR / current_user.id / "raw" / f"atcoder_{old_handle.lower()}.json"
+            if old_raw_path.exists():
+                try:
+                    old_raw_path.unlink()
+                except Exception:
+                    pass
+
+            profile.handle = clean_handle
+    else:
+        profile = PlatformProfile(
+            user_id=current_user.id,
+            platform="atcoder",
+            handle=clean_handle,
+        )
+        db.add(profile)
+
+    db.commit()
+    db.refresh(profile)
+
+    total_subs = (
+        db.query(SubmissionRecord)
+        .filter(
+            SubmissionRecord.user_id == current_user.id,
+            SubmissionRecord.platform == "atcoder",
+        )
+        .count()
+    )
+
+    return ProfileStatusResponse(
+        platform="atcoder",
         handle=profile.handle,
-        fetched_count=len(normalized_list),
-        new_synced_count=len(new_records),
-        message=f"Successfully synced {len(new_records)} new submissions for CodeChef user '{profile.handle}'.",
+        connected_at=profile.created_at,
+        total_submissions_synced=total_subs,
+        has_api_credentials=False,
+    )
+
+
+@app.get("/api/platforms/atcoder/status", response_model=ProfileStatusResponse)
+def get_atcoder_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    profile = (
+        db.query(PlatformProfile)
+        .filter(
+            PlatformProfile.user_id == current_user.id,
+            PlatformProfile.platform == "atcoder",
+        )
+        .first()
+    )
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No AtCoder profile connected for this user.",
+        )
+
+    total_subs = (
+        db.query(SubmissionRecord)
+        .filter(
+            SubmissionRecord.user_id == current_user.id,
+            SubmissionRecord.platform == "atcoder",
+        )
+        .count()
+    )
+    return ProfileStatusResponse(
+        platform="atcoder",
+        handle=profile.handle,
+        connected_at=profile.created_at,
+        total_submissions_synced=total_subs,
+        has_api_credentials=False,
+    )
+
+
+@app.post("/api/platforms/atcoder/sync", response_model=SyncResponse)
+def sync_atcoder_submissions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Incrementally fetch and index public AtCoder submissions via the shared sync engine."""
+    profile = (
+        db.query(PlatformProfile)
+        .filter(
+            PlatformProfile.user_id == current_user.id,
+            PlatformProfile.platform == "atcoder",
+        )
+        .first()
+    )
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please connect an AtCoder handle first before syncing.",
+        )
+
+    try:
+        res = sync_user_platform(
+            user_id=current_user.id,
+            platform="atcoder",
+            db=db,
+            trigger_type="manual",
+            raise_on_error=True,
+        )
+    except AtCoderUserNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"AtCoder handle '{profile.handle}' invalid: {exc}",
+        )
+    except AtCoderRateLimitError:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="AtCoder Problems API temporarily rate-limited this request. Please try again shortly.",
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to fetch submissions from AtCoder: {exc}",
+        )
+
+    return SyncResponse(
+        platform="atcoder",
+        handle=res["handle"],
+        fetched_count=res["fetched_count"],
+        new_synced_count=res["new_synced_count"],
+        message=res["message"],
+        plan_problems_completed=res.get("plan_problems_completed", 0),
     )
 
 
@@ -948,13 +1289,23 @@ def connect_github_repository(
     db.refresh(profile)
 
     total_subs = (
-        db.query(SubmissionRecord)
+        db.query(GitHubSolutionAnalysis.problem_key)
         .filter(
-            SubmissionRecord.user_id == current_user.id,
-            SubmissionRecord.code_source == "github_lookup",
+            GitHubSolutionAnalysis.user_id == current_user.id,
+            GitHubSolutionAnalysis.analysis_status == "analysed",
         )
+        .distinct()
         .count()
     )
+    if total_subs == 0:
+        total_subs = (
+            db.query(SubmissionRecord)
+            .filter(
+                SubmissionRecord.user_id == current_user.id,
+                SubmissionRecord.code_source == "github_lookup",
+            )
+            .count()
+        )
 
     return ProfileStatusResponse(
         platform="github",
@@ -1030,8 +1381,93 @@ def disconnect_github_repository(
 
     db.delete(profile)
     db.commit()
+    cleanup_user_github_analyses(user_id=current_user.id, db=db)
 
     return {"message": "GitHub repository disconnected successfully."}
+
+
+@app.post("/api/platforms/github/sync")
+def sync_github_repository(
+    background_tasks: BackgroundTasks,
+    background: bool = Query(False, description="Run sync in background and poll /sync-status"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Fetch and analyse ALL eligible solution files from the authenticated user's
+    connected GitHub repository, persisting precomputed algorithm & approach counts.
+    Idempotent: repeated syncs skip unchanged files and never duplicate counts.
+    """
+    profile = (
+        db.query(PlatformProfile)
+        .filter(
+            PlatformProfile.user_id == current_user.id,
+            PlatformProfile.platform == "github",
+        )
+        .first()
+    )
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please connect a GitHub repository first before syncing.",
+        )
+
+    if background:
+        st = db.query(GitHubSyncStatus).filter(GitHubSyncStatus.user_id == current_user.id).first()
+        if not st:
+            st = GitHubSyncStatus(
+                user_id=current_user.id,
+                repo_full_name=profile.handle,
+                state="syncing",
+                message=f"Starting background sync for '{profile.handle}'...",
+            )
+            db.add(st)
+        else:
+            st.repo_full_name = profile.handle
+            st.state = "syncing"
+            st.progress_percent = 0.0
+            st.message = f"Starting background sync for '{profile.handle}'..."
+        db.commit()
+        background_tasks.add_task(run_github_sync_background, current_user.id)
+        return get_github_sync_status_response(user_id=current_user.id, db=db)
+
+    try:
+        return sync_github_repository_solutions(user_id=current_user.id, db=db)
+    except GitHubRepoNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except GitHubAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+    except GitHubRateLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc))
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@app.get("/api/platforms/github/sync-status")
+def get_github_sync_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return live or latest GitHub batch sync progress and precomputed algorithm counts."""
+    return get_github_sync_status_response(user_id=current_user.id, db=db)
+
+
+@app.get("/api/platforms/github/solutions")
+def list_github_synced_solutions(
+    analysis_status: Optional[str] = Query(None, alias="status", description="Filter by 'analysed', 'failed', 'pending'"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return precomputed GitHub solution analysis records strictly belonging to current_user."""
+    return {
+        "solutions": get_synced_github_solutions(
+            user_id=current_user.id,
+            db=db,
+            status_filter=analysis_status,
+        )
+    }
 
 
 
@@ -1050,13 +1486,23 @@ def get_all_platform_statuses(
     for p in profiles:
         if p.platform == "github":
             total_subs = (
-                db.query(SubmissionRecord)
+                db.query(GitHubSolutionAnalysis.problem_key)
                 .filter(
-                    SubmissionRecord.user_id == current_user.id,
-                    SubmissionRecord.code_source == "github_lookup",
+                    GitHubSolutionAnalysis.user_id == current_user.id,
+                    GitHubSolutionAnalysis.analysis_status == "analysed",
                 )
+                .distinct()
                 .count()
             )
+            if total_subs == 0:
+                total_subs = (
+                    db.query(SubmissionRecord)
+                    .filter(
+                        SubmissionRecord.user_id == current_user.id,
+                        SubmissionRecord.code_source == "github_lookup",
+                    )
+                    .count()
+                )
         else:
             total_subs = (
                 db.query(SubmissionRecord)
@@ -1217,10 +1663,53 @@ def search_public_profile(
                 detail=f"CodeChef search error: {exc}",
             )
 
+    elif plat == "atcoder":
+        collector = AtCoderCollector()
+        try:
+            clean_handle = collector.validate_handle(clean_username)
+            raw = collector.fetch_submissions(clean_handle, from_second=0, max_pages=1, user_id=None)
+            normalized = normalize_atcoder_submissions(raw)
+            recent_act = [
+                {
+                    "problem_title": s.problem_title,
+                    "problem_url": s.problem_url,
+                    "verdict": s.verdict,
+                    "language": s.language,
+                    "submitted_at": s.submitted_at,
+                }
+                for s in sorted(normalized, key=lambda x: x.submitted_at, reverse=True)[:10]
+            ]
+            accepted_cnt = sum(1 for s in normalized if s.verdict == "ACCEPTED")
+            return PublicProfileSearchResponse(
+                platform="atcoder",
+                username=clean_handle,
+                is_valid=True,
+                title_or_name=f"AtCoder handle '{clean_handle}'",
+                rank_or_rating=None,
+                total_solved=accepted_cnt,
+                recent_activity=recent_act,
+                message=f"Public profile found for AtCoder handle '{clean_handle}' ({len(normalized)} submission(s) fetched).",
+            )
+        except AtCoderUserNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"AtCoder handle '{clean_username}' not found or invalid: {exc}",
+            )
+        except AtCoderRateLimitError:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="AtCoder Problems API temporarily rate-limited this request. Please try again shortly.",
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"AtCoder search error: {exc}",
+            )
+
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported platform '{plat}'. Supported platforms: codeforces, leetcode, codechef.",
+            detail=f"Unsupported platform '{plat}'. Supported platforms: codeforces, leetcode, codechef, atcoder.",
         )
 
 
@@ -1264,6 +1753,7 @@ def get_user_stats(
     codeforces_count = sum(1 for s in subs if s.platform == "codeforces")
     leetcode_count = sum(1 for s in subs if s.platform == "leetcode")
     codechef_count = sum(1 for s in subs if s.platform == "codechef")
+    atcoder_count = sum(1 for s in subs if s.platform == "atcoder")
 
     with_code_count = sum(1 for s in subs if s.has_source_code)
     metadata_only_count = sum(1 for s in subs if not s.has_source_code)
@@ -1275,14 +1765,29 @@ def get_user_stats(
                 tag_counts[t] = tag_counts.get(t, 0) + 1
     top_topics = sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)[:5]
 
+    precomputed_algos = get_precomputed_algorithm_stats(user_id=current_user.id, db=db)
+    gh_sync_status = get_github_sync_status_response(user_id=current_user.id, db=db)
+
     return {
         "total_submissions": len(subs),
         "codeforces_count": codeforces_count,
         "leetcode_count": leetcode_count,
         "codechef_count": codechef_count,
+        "atcoder_count": atcoder_count,
         "with_source_code_count": with_code_count,
         "metadata_only_count": metadata_only_count,
         "top_topics": [{"tag": k, "count": v} for k, v in top_topics],
+        "github_solutions_count": gh_sync_status.get("unique_problems_count", 0),
+        "precomputed_algorithm_counts": precomputed_algos,
+        "github_sync_status": {
+            "state": gh_sync_status["state"],
+            "files_discovered": gh_sync_status["files_discovered"],
+            "files_analysed": gh_sync_status["files_analysed"],
+            "files_skipped": gh_sync_status["files_skipped"],
+            "files_failed": gh_sync_status["files_failed"],
+            "last_synced_at": gh_sync_status["last_synced_at"],
+            "message": gh_sync_status["message"],
+        },
     }
 
 
@@ -1376,6 +1881,7 @@ def save_or_update_source_code_json(
     db.commit()
     db.refresh(source_record)
     db.refresh(submission)
+    invalidate_approach_cache(current_user.id)
 
     # Automatically re-index submission into ChromaDB with attached source code
     try:
@@ -1465,6 +1971,7 @@ async def upload_source_code_file(
     db.commit()
     db.refresh(source_record)
     db.refresh(submission)
+    invalidate_approach_cache(current_user.id)
 
     # Automatically re-index submission into ChromaDB with attached source code
     try:
@@ -1628,6 +2135,31 @@ def get_submission_source_code(
             github_url=gh_url,
         )
 
+    # 2b. Check precomputed GitHubSolutionAnalysis row linked during GitHub Sync (read-only!)
+    precomputed_gh = (
+        db.query(GitHubSolutionAnalysis)
+        .filter(
+            GitHubSolutionAnalysis.user_id == current_user.id,
+            GitHubSolutionAnalysis.linked_submission_id == submission.id,
+            GitHubSolutionAnalysis.analysis_status == "analysed",
+        )
+        .first()
+    )
+    if precomputed_gh and precomputed_gh.source_code:
+        now = datetime.now(timezone.utc)
+        return SourceCodeResponse(
+            id=precomputed_gh.id,
+            user_id=current_user.id,
+            submission_id=submission.id,
+            language=precomputed_gh.language,
+            source_code=precomputed_gh.source_code,
+            filename=Path(precomputed_gh.file_path).name,
+            created_at=precomputed_gh.synced_at or now,
+            updated_at=precomputed_gh.updated_at or now,
+            github_url=precomputed_gh.problem_url,
+            available_solutions=[],
+        )
+
     # 3. If source code is unavailable, dynamically look up user's connected GitHub repository
     if gh_profile:
         collector = GitHubCollector(access_token=gh_profile.api_key)
@@ -1678,6 +2210,8 @@ def get_submission_source_code(
             db.commit()
             db.refresh(source_record)
             db.refresh(submission)
+            # Keep individual question viewing read-only with respect to precomputed algorithm stats.
+            # Do NOT increment UserAlgorithmStats or duplicate analytics records here.
 
             # Automatically index new code into ChromaDB vector store
             try:
@@ -1773,24 +2307,33 @@ def search_knowledge(
     response_model=RAGQueryResponse,
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit(CHAT_RATE_LIMIT, key_func=get_chat_rate_limit_key)
 def rag_query(
+    request: Request,
+    response: Response,
     req: RAGQueryRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Execute grounded RAG answer generation over the authenticated user's retrieved submission context.
-    Retrieved context is strictly isolated to current_user.id.
+    Retrieved context is strictly isolated to current_user.id. Rate-limited per authenticated user ID.
     """
     top_k = req.top_k or 10
     try:
-        res = execute_rag_pipeline(user_id=current_user.id, query=req.query, top_k=top_k, db=db)
+        res = execute_rag_pipeline(
+            user_id=current_user.id,
+            query=req.query,
+            top_k=top_k,
+            db=db,
+            language=req.language or "en",
+        )
         return RAGQueryResponse(**res)
     except LLMServiceError as exc:
         logger.error(f"LLMServiceError in /api/rag/query for user '{current_user.id}': {exc}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Knowledge Chat Error: {str(exc)}",
+            detail="Knowledge Chat could not generate a response right now. Please try again later.",
         )
     except HTTPException:
         raise
@@ -1798,7 +2341,514 @@ def rag_query(
         logger.error(f"Unexpected error in /api/rag/query for user '{current_user.id}': {exc}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Knowledge Chat failed due to an unexpected server error: {str(exc)}",
+            detail="Knowledge Chat failed due to an unexpected server error.",
         )
+
+
+# -----------------------------------------------------------------------------
+# R1: PERSONALIZED 14-DAY PRACTICE PLAN ENDPOINTS (USER-SCOPED)
+# -----------------------------------------------------------------------------
+
+@app.get(
+    "/api/practice-plan/eligibility",
+    response_model=PracticePlanEligibilityResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_practice_plan_eligibility(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Check whether the authenticated user meets the >= 50 synced submissions requirement."""
+    return PracticePlanEligibilityResponse(**check_eligibility(user_id=current_user.id, db=db))
+
+
+@app.post(
+    "/api/practice-plan/generate",
+    response_model=PracticePlanDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_practice_plan(
+    req: GeneratePracticePlanRequest = GeneratePracticePlanRequest(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Generate a new 14-day personalized practice plan using real unsolved Codeforces problems
+    tailored to the authenticated user's 3 weakest topics and target difficulty band.
+    """
+    try:
+        plan_data = generate_practice_plan(
+            user_id=current_user.id,
+            db=db,
+            problems_per_day=req.problems_per_day,
+        )
+        return PracticePlanDetailResponse(**plan_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except CodeforcesAPIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to fetch problems from Codeforces API: {exc}",
+        )
+    except Exception as exc:
+        logger.error(f"Unexpected error generating practice plan for '{current_user.id}': {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate practice plan: {exc}",
+        )
+
+
+@app.get(
+    "/api/practice-plan",
+    response_model=PracticePlanResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_my_practice_plan(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated user's active 14-day practice plan and eligibility metadata."""
+    data = get_active_plan_response(user_id=current_user.id, db=db)
+    return PracticePlanResponse(**data)
+
+
+@app.get(
+    "/api/practice-plan/today",
+    response_model=PracticePlanTodayResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_my_practice_plan_today(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return today's scheduled practice plan problems (completed and pending)."""
+    data = get_today_plan_response(user_id=current_user.id, db=db)
+    return PracticePlanTodayResponse(**data)
+
+
+@app.post(
+    "/api/practice-plan/refresh-progress",
+    response_model=RefreshProgressResponse,
+    status_code=status.HTTP_200_OK,
+)
+def refresh_practice_plan_progress(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Re-check the authenticated user's synced ACCEPTED submissions against pending
+    planned problems and update completion percentage and streak idempotently.
+    """
+    res = sync_plan_completions_for_user(user_id=current_user.id, db=db)
+    newly = res.get("newly_completed_count", 0)
+    if res.get("plan") is None:
+        msg = "No active practice plan found."
+    elif newly > 0:
+        msg = f"Detected {newly} newly completed problem{'s' if newly != 1 else ''} and updated your progress!"
+    else:
+        msg = "Practice plan progress is up to date. No new accepted completions detected."
+    return RefreshProgressResponse(
+        newly_completed_count=newly,
+        completed_problem_ids=res.get("completed_problem_ids", []),
+        message=msg,
+        plan=PracticePlanDetailResponse(**res["plan"]) if res.get("plan") else None,
+    )
+
+
+@app.get(
+    "/api/practice-plan/{plan_id}",
+    response_model=PracticePlanDetailResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_practice_plan_by_id(
+    plan_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retrieve a specific practice plan strictly belonging to the authenticated user."""
+    data = get_plan_by_id_response(plan_id=plan_id, user_id=current_user.id, db=db)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Practice plan not found.",
+        )
+    return PracticePlanDetailResponse(**data)
+
+
+# -----------------------------------------------------------------------------
+# CODING PERFORMANCE ANALYTICS & PDF REPORT ENDPOINTS (USER-SCOPED)
+# -----------------------------------------------------------------------------
+
+@app.get(
+    "/api/analytics/overview",
+    response_model=OverviewAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_overview(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return overall coding KPI statistics strictly for the authenticated user."""
+    return OverviewAnalyticsResponse(**get_overview_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/platforms",
+    response_model=PlatformsAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_platforms(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return platform-wise comparison statistics across Codeforces, LeetCode, and CodeChef."""
+    return PlatformsAnalyticsResponse(**get_platform_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/topics",
+    response_model=TopicsAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_topics(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return algorithm/topic-wise unique solved counts and strongest/weakest breakdowns."""
+    return TopicsAnalyticsResponse(**get_topic_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/difficulty",
+    response_model=DifficultyAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_difficulty(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return difficulty-wise solved distributions separated by platform rating system."""
+    return DifficultyAnalyticsResponse(**get_difficulty_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/activity",
+    response_model=ActivityAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_activity(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return verdict distribution, daily/weekly/monthly activity, streaks, and trends."""
+    return ActivityAnalyticsResponse(**get_activity_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/insights",
+    response_model=InsightsAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_insights(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return personalized data-backed insights and improvement suggestions."""
+    return InsightsAnalyticsResponse(**get_insights_analytics(user_id=current_user.id, db=db))
+
+
+@app.get(
+    "/api/analytics/report",
+    response_model=FullAnalyticsReportResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_full_report(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return complete coding performance analytics payload in a single request."""
+    return FullAnalyticsReportResponse(**compute_full_analytics(user_id=current_user.id, db=db))
+
+
+@app.get("/api/analytics/report/pdf")
+def download_analytics_report_pdf(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Generate and download a formatted PDF coding performance report for the authenticated user."""
+    try:
+        report_data = compute_full_analytics(user_id=current_user.id, db=db)
+        report_data["approaches"] = analyze_user_approaches(user_id=current_user.id, db=db)
+        report_data["topic_mastery"] = get_topic_mastery_response(user_id=current_user.id, db=db)
+        pdf_bytes = generate_performance_report_pdf(report_data)
+        safe_user = re.sub(r"[^a-zA-Z0-9_\-]", "_", current_user.username or "user")
+        date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        filename = f"CodeRecall_AI_Report_{safe_user}_{date_str}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
+    except Exception as exc:
+        logger.error(f"PDF generation failed for user '{current_user.id}': {exc}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate PDF report: {exc}",
+        )
+
+
+# -----------------------------------------------------------------------------
+# PERSONALIZED ALGORITHM APPROACH ANALYSIS ENDPOINTS (USER-SCOPED)
+# -----------------------------------------------------------------------------
+
+@app.get(
+    "/api/analytics/approaches",
+    response_model=ApproachAnalysisSummaryResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_approaches_summary(
+    refresh: bool = Query(False, description="Force re-analysis bypassing cache"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return personalized algorithm approach patterns analysed from authenticated user's source code."""
+    return ApproachAnalysisSummaryResponse(
+        **analyze_user_approaches(user_id=current_user.id, db=db, refresh=refresh)
+    )
+
+
+@app.get(
+    "/api/analytics/approaches/suggestions",
+    response_model=List[ApproachSuggestionItem],
+    status_code=status.HTTP_200_OK,
+)
+def analytics_approach_suggestions(
+    refresh: bool = Query(False, description="Force re-analysis bypassing cache"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return personalized alternative technique suggestions based on detected coding patterns."""
+    summary = analyze_user_approaches(user_id=current_user.id, db=db, refresh=refresh)
+    return [ApproachSuggestionItem(**item) for item in summary.get("improvement_suggestions", [])]
+
+
+@app.get(
+    "/api/analytics/approaches/{algorithm}/examples",
+    response_model=ApproachExamplesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_approach_examples(
+    algorithm: str,
+    approach: Optional[str] = Query(None, description="Optional approach name to filter examples"),
+    refresh: bool = Query(False, description="Force re-analysis bypassing cache"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return example submissions belonging strictly to current_user demonstrating an approach."""
+    data = get_approach_examples(
+        user_id=current_user.id,
+        algorithm=algorithm,
+        approach=approach,
+        db=db,
+        refresh=refresh,
+    )
+    if data is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No approach analysis found for algorithm '{algorithm}'.",
+        )
+    return ApproachExamplesResponse(**data)
+
+
+@app.get(
+    "/api/analytics/approaches/{algorithm}",
+    response_model=AlgorithmApproachItem,
+    status_code=status.HTTP_200_OK,
+)
+def analytics_approach_detail(
+    algorithm: str,
+    refresh: bool = Query(False, description="Force re-analysis bypassing cache"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return detailed source-code approach analysis for a single algorithm/topic."""
+    data = get_algorithm_approach_detail(
+        user_id=current_user.id,
+        algorithm=algorithm,
+        db=db,
+        refresh=refresh,
+    )
+    if data is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No approach analysis found for algorithm '{algorithm}'.",
+        )
+    return AlgorithmApproachItem(**data)
+
+
+# -----------------------------------------------------------------------------
+# R2: TOPIC MASTERY MODEL ENDPOINTS (USER-SCOPED)
+# -----------------------------------------------------------------------------
+
+@app.get("/api/analytics/topic-mastery", status_code=status.HTTP_200_OK)
+def analytics_topic_mastery(
+    recompute: bool = Query(False, description="Force recomputation of Topic Mastery scores"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return R2 per-tag Topic Mastery scores (0-100) with 4-factor breakdowns and formula metadata."""
+    return get_topic_mastery_response(user_id=current_user.id, db=db, recompute=recompute)
+
+
+@app.get("/api/analytics/topic-mastery/{tag}", status_code=status.HTTP_200_OK)
+def analytics_single_topic_mastery(
+    tag: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return detailed 4-factor Topic Mastery breakdown for a single tag."""
+    data = get_single_topic_mastery(user_id=current_user.id, tag=tag, db=db)
+    if data is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No topic mastery data found for tag '{tag}'.",
+        )
+    return data
+
+
+# -----------------------------------------------------------------------------
+# R3: SYNC HISTORY & SCHEDULER STATUS ENDPOINTS (USER-SCOPED)
+# -----------------------------------------------------------------------------
+
+def _serialize_sync_history(rec: SyncHistoryRecord) -> dict:
+    return {
+        "id": rec.id,
+        "user_id": rec.user_id,
+        "platform": rec.platform,
+        "started_at": rec.started_at.isoformat() if rec.started_at else None,
+        "completed_at": rec.completed_at.isoformat() if rec.completed_at else None,
+        "trigger_type": rec.trigger_type,
+        "new_submissions_fetched": rec.new_submissions_fetched,
+        "submissions_stored": rec.submissions_stored,
+        "submissions_indexed": rec.submissions_indexed,
+        "duplicates_skipped": rec.duplicates_skipped,
+        "status": rec.status,
+        "retry_attempts": rec.retry_attempts,
+        "error_message": rec.error_message,
+        "last_cursor": rec.last_cursor,
+    }
+
+
+@app.get("/api/sync/history", status_code=status.HTTP_200_OK)
+def list_sync_history(
+    platform: Optional[str] = Query(None, description="Optional platform filter"),
+    status_filter: Optional[str] = Query(None, alias="status", description="Optional status filter"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return paginated immutable sync history strictly scoped to the authenticated user."""
+    query = db.query(SyncHistoryRecord).filter(SyncHistoryRecord.user_id == current_user.id)
+    if platform and platform.lower() != "all":
+        query = query.filter(SyncHistoryRecord.platform == platform.lower())
+    if status_filter and status_filter.lower() != "all":
+        query = query.filter(SyncHistoryRecord.status == status_filter.lower())
+
+    total = query.count()
+    offset = (page - 1) * page_size
+    rows = (
+        query.order_by(SyncHistoryRecord.started_at.desc())
+        .offset(offset)
+        .limit(page_size)
+        .all()
+    )
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    return {
+        "items": [_serialize_sync_history(r) for r in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
+@app.get("/api/sync/history/{sync_id}", status_code=status.HTTP_200_OK)
+def get_sync_history_detail(
+    sync_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return a single sync execution record belonging to the authenticated user."""
+    rec = (
+        db.query(SyncHistoryRecord)
+        .filter(
+            SyncHistoryRecord.id == sync_id,
+            SyncHistoryRecord.user_id == current_user.id,
+        )
+        .first()
+    )
+    if not rec:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Sync history record '{sync_id}' not found.",
+        )
+    return _serialize_sync_history(rec)
+
+
+@app.get("/api/sync/status", status_code=status.HTTP_200_OK)
+def get_sync_status_overview(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return background scheduler status plus authenticated user's per-platform sync cursors & latest runs."""
+    scheduler_info = get_scheduler_status()
+    profiles = (
+        db.query(PlatformProfile)
+        .filter(PlatformProfile.user_id == current_user.id)
+        .all()
+    )
+    cursors = {
+        c.platform: c
+        for c in db.query(PlatformSyncCursor)
+        .filter(PlatformSyncCursor.user_id == current_user.id)
+        .all()
+    }
+
+    platforms = []
+    for p in profiles:
+        latest = (
+            db.query(SyncHistoryRecord)
+            .filter(
+                SyncHistoryRecord.user_id == current_user.id,
+                SyncHistoryRecord.platform == p.platform,
+            )
+            .order_by(SyncHistoryRecord.started_at.desc())
+            .first()
+        )
+        cur = cursors.get(p.platform)
+        platforms.append(
+            {
+                "platform": p.platform,
+                "handle": p.handle,
+                "last_cursor": cur.last_cursor if cur else None,
+                "last_synced_at": cur.last_synced_at.isoformat() if (cur and cur.last_synced_at) else None,
+                "last_status": cur.last_status if cur else (latest.status if latest else None),
+                "latest_run": _serialize_sync_history(latest) if latest else None,
+            }
+        )
+
+    return {
+        "scheduler": scheduler_info,
+        "platforms": platforms,
+    }
+
+
 
 

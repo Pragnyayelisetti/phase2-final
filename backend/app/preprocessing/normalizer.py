@@ -318,3 +318,85 @@ def save_normalized_codeforces(
         json.dump(data, f, indent=2, ensure_ascii=False)
 
     return filepath
+
+
+def normalize_atcoder_submission(
+    raw_sub: Dict[str, Any],
+    user_id: str = "default_user",
+    code: Optional[str] = None,
+) -> UnifiedSubmission:
+    """
+    Convert a single raw AtCoder submission (from Kenkoooo AtCoder Problems API v3)
+    into a UnifiedSubmission record. Does not fabricate missing titles, tags, or source code.
+    """
+    sub_id = str(raw_sub.get("id", "0"))
+    problem_id = str(raw_sub.get("problem_id") or "unknown")
+    contest_id = str(raw_sub.get("contest_id") or "").strip()
+
+    if contest_id and problem_id:
+        problem_url = f"https://atcoder.jp/contests/{contest_id}/tasks/{problem_id}"
+        submission_url = f"https://atcoder.jp/contests/{contest_id}/submissions/{sub_id}"
+    else:
+        problem_url = "https://atcoder.jp/"
+        submission_url = None
+
+    title = str(raw_sub.get("problem_title") or problem_id)
+    epoch = raw_sub.get("epoch_second")
+    if isinstance(epoch, (int, float)) and epoch > 0:
+        submitted_at = datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        submitted_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    raw_result = raw_sub.get("result") or raw_sub.get("verdict")
+    verdict = normalize_verdict(raw_result)
+    exec_ms = raw_sub.get("execution_time")
+    exec_ms_int = int(exec_ms) if isinstance(exec_ms, (int, float)) else None
+
+    source_code = (
+        code
+        if code is not None
+        else "// Source code not provided by AtCoder public submissions API endpoint"
+    )
+    notes = f"Contest: {contest_id}" if contest_id else None
+
+    return UnifiedSubmission(
+        id=f"atcoder_{sub_id}",
+        user_id=user_id,
+        platform="atcoder",
+        problem_id=problem_id,
+        problem_title=title,
+        problem_url=problem_url,
+        submission_id=sub_id,
+        submission_url=submission_url,
+        language=normalize_language(raw_sub.get("language", "")),
+        verdict=verdict,
+        time_complexity=None,
+        space_complexity=None,
+        difficulty=None,
+        tags=[],
+        execution_time_ms=exec_ms_int,
+        memory_bytes=None,
+        submitted_at=submitted_at,
+        code=source_code,
+        code_source="api_metadata" if code is None else "user_upload",
+        notes=notes,
+    )
+
+
+def normalize_atcoder_submissions(
+    raw_data: Dict[str, Any],
+    user_id: str = "default_user",
+    code_map: Optional[Dict[str, str]] = None,
+) -> List[UnifiedSubmission]:
+    """Process Kenkoooo AtCoder Problems API payload into UnifiedSubmissions."""
+    results = raw_data.get("result", raw_data if isinstance(raw_data, list) else [])
+    if not isinstance(results, list):
+        return []
+    code_map = code_map or {}
+    normalized: List[UnifiedSubmission] = []
+    for raw_sub in results:
+        sub_id = str(raw_sub.get("id", "0"))
+        normalized.append(
+            normalize_atcoder_submission(raw_sub, user_id=user_id, code=code_map.get(sub_id))
+        )
+    return normalized

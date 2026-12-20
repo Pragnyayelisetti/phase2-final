@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { platformApi } from '../services/api';
 import {
@@ -20,6 +21,7 @@ import {
 
 const MyProfilesPage = () => {
   const { user } = useAuth();
+  const { t } = useTranslation();
 
   const [activePlatformTab, setActivePlatformTab] = useState('codeforces');
 
@@ -30,10 +32,13 @@ const MyProfilesPage = () => {
 
   const [lcHandle, setLcHandle] = useState('');
   const [ccHandle, setCcHandle] = useState('');
+  const [acHandle, setAcHandle] = useState('');
 
   const [ghRepoUrl, setGhRepoUrl] = useState('');
   const [ghAccessToken, setGhAccessToken] = useState('');
   const [disconnecting, setDisconnecting] = useState(false);
+  const [ghSyncStatus, setGhSyncStatus] = useState(null);
+  const [ghSyncing, setGhSyncing] = useState(false);
 
   // Status & UI state
   const [platformStatuses, setPlatformStatuses] = useState([]);
@@ -59,9 +64,21 @@ const MyProfilesPage = () => {
       const cc = statuses.find((s) => s.platform === 'codechef');
       if (cc) setCcHandle(cc.handle || '');
 
+      const ac = statuses.find((s) => s.platform === 'atcoder');
+      if (ac) setAcHandle(ac.handle || '');
+
       const gh = statuses.find((s) => s.platform === 'github');
       if (gh) {
         setGhRepoUrl(gh.handle || '');
+        try {
+          const st = await platformApi.getGitHubSyncStatus();
+          setGhSyncStatus(st);
+          setGhSyncing(st?.state === 'syncing');
+        } catch {
+          setGhSyncStatus(null);
+        }
+      } else {
+        setGhSyncStatus(null);
       }
     } catch (err) {
       console.error('Failed to load platform statuses:', err);
@@ -74,6 +91,47 @@ const MyProfilesPage = () => {
   useEffect(() => {
     fetchStatuses();
   }, []);
+
+  // Poll live GitHub batch sync progress while background sync is running
+  useEffect(() => {
+    if (!ghSyncing) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const st = await platformApi.getGitHubSyncStatus();
+        setGhSyncStatus(st);
+        if (st.state !== 'syncing') {
+          setGhSyncing(false);
+          if (st.state === 'completed') {
+            setSyncMessage(st.message || t('profiles.ghSyncCompleted'));
+          } else if (st.state === 'failed') {
+            setError(st.message || t('profiles.ghSyncFailed'));
+          }
+          await fetchStatuses();
+        }
+      } catch {
+        // Keep polling gracefully on transient error
+      }
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [ghSyncing, t]);
+
+  const handleSyncGitHub = async () => {
+    setGhSyncing(true);
+    setError('');
+    setSyncMessage('');
+    try {
+      const st = await platformApi.syncGitHub(true);
+      setGhSyncStatus(st);
+      if (st.state !== 'syncing') {
+        setGhSyncing(false);
+        setSyncMessage(st.message || t('profiles.ghSyncCompleted'));
+        await fetchStatuses();
+      }
+    } catch (err) {
+      setGhSyncing(false);
+      setError(err.response?.data?.detail || err.message || t('profiles.ghStartFailed'));
+    }
+  };
 
   const handleConnect = async (e, platform) => {
     e.preventDefault();
@@ -89,22 +147,26 @@ const MyProfilesPage = () => {
           cfApiKey.trim() || null,
           cfApiSecret.trim() || null
         );
-        setSyncMessage(`Codeforces profile '${res.handle}' connected successfully!`);
+        setSyncMessage(t('profiles.connectSuccess', { platform: 'Codeforces', handle: res.handle }));
       } else if (platform === 'leetcode') {
         if (!lcHandle.trim()) return;
         const res = await platformApi.connectLeetCode(lcHandle.trim());
-        setSyncMessage(`LeetCode profile '${res.handle}' connected successfully!`);
+        setSyncMessage(t('profiles.connectSuccess', { platform: 'LeetCode', handle: res.handle }));
       } else if (platform === 'codechef') {
         if (!ccHandle.trim()) return;
         const res = await platformApi.connectCodeChef(ccHandle.trim());
-        setSyncMessage(`CodeChef profile '${res.handle}' connected successfully!`);
+        setSyncMessage(t('profiles.connectSuccess', { platform: 'CodeChef', handle: res.handle }));
+      } else if (platform === 'atcoder') {
+        if (!acHandle.trim()) return;
+        const res = await platformApi.connectAtCoder(acHandle.trim());
+        setSyncMessage(t('profiles.connectSuccess', { platform: 'AtCoder', handle: res.handle }));
       } else if (platform === 'github') {
         if (!ghRepoUrl.trim()) return;
         const res = await platformApi.connectGitHub(
           ghRepoUrl.trim(),
           ghAccessToken.trim() || null
         );
-        setSyncMessage(`GitHub repository '${res.handle}' connected successfully!`);
+        setSyncMessage(t('profiles.ghRepoConnectedMsg', { handle: res.handle }));
       }
       await fetchStatuses();
     } catch (err) {
@@ -115,7 +177,7 @@ const MyProfilesPage = () => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to connect ${platform} profile.`;
+        msg = err.message || t('profiles.connectFailed', { platform });
       }
       setError(msg);
     } finally {
@@ -136,8 +198,10 @@ const MyProfilesPage = () => {
         syncRes = await platformApi.syncLeetCode();
       } else if (platform === 'codechef') {
         syncRes = await platformApi.syncCodeChef();
+      } else if (platform === 'atcoder') {
+        syncRes = await platformApi.syncAtCoder();
       }
-      setSyncMessage(syncRes.message || `${platform} submissions synced successfully.`);
+      setSyncMessage(syncRes.message || t('profiles.syncSuccess', { platform }));
       await fetchStatuses();
     } catch (err) {
       let msg = err.response?.data?.detail;
@@ -147,7 +211,7 @@ const MyProfilesPage = () => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to sync ${platform} submissions.`;
+        msg = err.message || t('profiles.syncFailed', { platform });
       }
       setError(msg);
     } finally {
@@ -156,7 +220,7 @@ const MyProfilesPage = () => {
   };
 
   const handleDisconnectGitHub = async () => {
-    if (!window.confirm("Are you sure you want to disconnect your GitHub repository?")) return;
+    if (!window.confirm(t('profiles.confirmDisconnectGh'))) return;
     setDisconnecting(true);
     setError('');
     setSyncMessage('');
@@ -164,10 +228,10 @@ const MyProfilesPage = () => {
       await platformApi.disconnectGitHub();
       setGhRepoUrl('');
       setGhAccessToken('');
-      setSyncMessage("GitHub repository disconnected successfully.");
+      setSyncMessage(t('profiles.ghDisconnected'));
       await fetchStatuses();
     } catch (err) {
-      setError(err.response?.data?.detail || "Failed to disconnect GitHub repository.");
+      setError(err.response?.data?.detail || t('profiles.ghDisconnectFailed'));
     } finally {
       setDisconnecting(false);
     }
@@ -177,6 +241,7 @@ const MyProfilesPage = () => {
   const cfStatus = getStatus('codeforces');
   const lcStatus = getStatus('leetcode');
   const ccStatus = getStatus('codechef');
+  const acStatus = getStatus('atcoder');
   const ghStatus = getStatus('github');
 
 
@@ -187,16 +252,16 @@ const MyProfilesPage = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <UserCheck size={24} color="#818cf8" />
-            <h1 style={styles.title}>My Profiles</h1>
+            <h1 style={styles.title}>{t('profiles.title')}</h1>
           </div>
           <p style={styles.subtitle}>
-            Manage your personal competitive programming accounts ({user?.username}).
+            {t('profiles.subtitle')} ({user?.username})
           </p>
         </div>
 
         <div style={styles.badge}>
-          <ShieldCheck size={16} color="#6366f1" />
-          <span>User-Isolated RAG Context</span>
+          <ShieldCheck size={16} color="#6366f1" aria-hidden="true" />
+          <span>{t('profiles.isolationBadge')}</span>
         </div>
       </div>
 
@@ -204,67 +269,82 @@ const MyProfilesPage = () => {
       <div style={styles.overviewGrid}>
         <div className="glass-panel" style={styles.statusCard}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Flame size={20} color="#f59e0b" />
+            <Flame size={20} color="#f59e0b" aria-hidden="true" />
             <span style={styles.cardTitle}>Codeforces</span>
           </div>
           {cfStatus ? (
             <div>
               <div style={styles.cardValue}>{cfStatus.handle}</div>
               <div style={styles.cardMeta}>
-                {cfStatus.total_submissions_synced} synced •{' '}
-                {cfStatus.has_api_credentials ? 'Full Auth' : 'Metadata'}
+                {t('profiles.connectedSynced', { count: cfStatus.total_submissions_synced })} •{' '}
+                {cfStatus.has_api_credentials ? t('profiles.fullAuth') : t('profiles.metadataLabel')}
               </div>
             </div>
           ) : (
-            <div style={styles.notConnected}>Not Connected</div>
+            <div style={styles.notConnected}>{t('profiles.notConnected')}</div>
           )}
         </div>
 
         <div className="glass-panel" style={styles.statusCard}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Code size={20} color="#fbbf24" />
+            <Code size={20} color="#fbbf24" aria-hidden="true" />
             <span style={styles.cardTitle}>LeetCode</span>
           </div>
           {lcStatus ? (
             <div>
               <div style={styles.cardValue}>{lcStatus.handle}</div>
-              <div style={styles.cardMeta}>{lcStatus.total_submissions_synced} synced</div>
+              <div style={styles.cardMeta}>{t('profiles.connectedSynced', { count: lcStatus.total_submissions_synced })}</div>
             </div>
           ) : (
-            <div style={styles.notConnected}>Not Connected</div>
+            <div style={styles.notConnected}>{t('profiles.notConnected')}</div>
           )}
         </div>
 
         <div className="glass-panel" style={styles.statusCard}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Database size={20} color="#34d399" />
+            <Database size={20} color="#34d399" aria-hidden="true" />
             <span style={styles.cardTitle}>CodeChef</span>
           </div>
           {ccStatus ? (
             <div>
               <div style={styles.cardValue}>{ccStatus.handle}</div>
-              <div style={styles.cardMeta}>{ccStatus.total_submissions_synced} synced</div>
+              <div style={styles.cardMeta}>{t('profiles.connectedSynced', { count: ccStatus.total_submissions_synced })}</div>
             </div>
           ) : (
-            <div style={styles.notConnected}>Not Connected</div>
+            <div style={styles.notConnected}>{t('profiles.notConnected')}</div>
           )}
         </div>
 
         <div className="glass-panel" style={styles.statusCard}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <GitBranch size={20} color="#a78bfa" />
+            <Code size={20} color="#38bdf8" aria-hidden="true" />
+            <span style={styles.cardTitle}>AtCoder</span>
+          </div>
+          {acStatus ? (
+            <div>
+              <div style={styles.cardValue}>{acStatus.handle}</div>
+              <div style={styles.cardMeta}>{t('profiles.connectedSynced', { count: acStatus.total_submissions_synced })} • {t('profiles.publicLabel')}</div>
+            </div>
+          ) : (
+            <div style={styles.notConnected}>{t('profiles.notConnected')}</div>
+          )}
+        </div>
+
+        <div className="glass-panel" style={styles.statusCard}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <GitBranch size={20} color="#a78bfa" aria-hidden="true" />
             <span style={styles.cardTitle}>GitHub</span>
           </div>
           {ghStatus ? (
             <div>
               <div style={styles.cardValue} title={ghStatus.handle}>{ghStatus.handle}</div>
               <div style={styles.cardMeta}>
-                {ghStatus.total_submissions_synced} synced •{' '}
-                {ghStatus.has_api_credentials ? 'Private/Token' : 'Public'}
+                {t('profiles.connectedSynced', { count: ghStatus.total_submissions_synced })} •{' '}
+                {ghStatus.has_api_credentials ? t('profiles.privateToken') : t('profiles.publicLabel')}
               </div>
             </div>
           ) : (
-            <div style={styles.notConnected}>Not Connected</div>
+            <div style={styles.notConnected}>{t('profiles.notConnected')}</div>
           )}
         </div>
       </div>
@@ -307,6 +387,17 @@ const MyProfilesPage = () => {
           </button>
 
           <button
+            onClick={() => setActivePlatformTab('atcoder')}
+            style={{
+              ...styles.tabBtn,
+              ...(activePlatformTab === 'atcoder' ? styles.tabBtnActive : {}),
+            }}
+          >
+            <Code size={16} color="#38bdf8" /> AtCoder
+            {acStatus && <span style={styles.activeDot} />}
+          </button>
+
+          <button
             onClick={() => setActivePlatformTab('github')}
             style={{
               ...styles.tabBtn,
@@ -325,12 +416,12 @@ const MyProfilesPage = () => {
             <div style={styles.formHeader}>
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  Codeforces Account Setup
+                  {t('profiles.cfSetupTitle')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.2rem' }}>
                   {cfStatus
-                    ? `Currently connected to handle '${cfStatus.handle}'. Updating your handle will safely purge old Codeforces vectors and records.`
-                    : 'Enter your personal Codeforces handle. API credentials enable source code retrieval.'}
+                    ? t('profiles.cfSetupConnected', { handle: cfStatus.handle })
+                    : t('profiles.cfSetupEmpty')}
                 </p>
               </div>
 
@@ -340,16 +431,17 @@ const MyProfilesPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync Submissions'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('profiles.syncing') : t('profiles.syncSubmissions')}</span>
                 </button>
               )}
             </div>
 
             <form onSubmit={(e) => handleConnect(e, 'codeforces')} style={styles.form}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, minWidth: '200px' }}>
-                <label style={styles.label}>Codeforces Handle</label>
+                <label htmlFor="prof-cf-handle" style={styles.label}>{t('profiles.cfHandleLabel')}</label>
                 <input
+                  id="prof-cf-handle"
                   type="text"
                   placeholder="e.g. tourist, Jyoascoder"
                   value={cfHandle}
@@ -359,8 +451,9 @@ const MyProfilesPage = () => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, minWidth: '180px' }}>
-                <label style={styles.label}>API Key (Optional)</label>
+                <label htmlFor="prof-cf-key" style={styles.label}>{t('profiles.apiKeyLabel')}</label>
                 <input
+                  id="prof-cf-key"
                   type="text"
                   placeholder="Codeforces API Key"
                   value={cfApiKey}
@@ -370,8 +463,9 @@ const MyProfilesPage = () => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, minWidth: '180px' }}>
-                <label style={styles.label}>API Secret (Optional)</label>
+                <label htmlFor="prof-cf-secret" style={styles.label}>{t('profiles.apiSecretLabel')}</label>
                 <input
+                  id="prof-cf-secret"
                   type="password"
                   placeholder="Codeforces API Secret"
                   value={cfApiSecret}
@@ -381,8 +475,8 @@ const MyProfilesPage = () => {
               </div>
 
               <button type="submit" className="btn-secondary" disabled={connecting} style={{ alignSelf: 'flex-end' }}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : cfStatus ? 'Update Profile' : 'Connect Profile'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('profiles.validating') : cfStatus ? t('profiles.updateProfile') : t('profiles.connectProfile')}</span>
               </button>
             </form>
           </div>
@@ -394,12 +488,12 @@ const MyProfilesPage = () => {
             <div style={styles.formHeader}>
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  LeetCode Account Setup
+                  {t('profiles.lcSetupTitle')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.2rem' }}>
                   {lcStatus
-                    ? `Currently connected to LeetCode username '${lcStatus.handle}'.`
-                    : 'Enter your personal LeetCode username to sync recent submissions.'}
+                    ? t('profiles.lcSetupConnected', { handle: lcStatus.handle })
+                    : t('profiles.lcSetupEmpty')}
                 </p>
               </div>
 
@@ -409,16 +503,17 @@ const MyProfilesPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync Submissions'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('profiles.syncing') : t('profiles.syncSubmissions')}</span>
                 </button>
               )}
             </div>
 
             <form onSubmit={(e) => handleConnect(e, 'leetcode')} style={styles.form}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxWidth: '400px', width: '100%' }}>
-                <label style={styles.label}>LeetCode Username</label>
+                <label htmlFor="prof-lc-handle" style={styles.label}>{t('profiles.lcUserLabel')}</label>
                 <input
+                  id="prof-lc-handle"
                   type="text"
                   placeholder="e.g. Pragnya, NebulaOfCodeRK"
                   value={lcHandle}
@@ -428,8 +523,8 @@ const MyProfilesPage = () => {
               </div>
 
               <button type="submit" className="btn-secondary" disabled={connecting} style={{ alignSelf: 'flex-end' }}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : lcStatus ? 'Update Username' : 'Connect LeetCode'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('profiles.validating') : lcStatus ? t('profiles.updateUsername') : t('profiles.connectPlatform', { platform: 'LeetCode' })}</span>
               </button>
             </form>
           </div>
@@ -441,12 +536,12 @@ const MyProfilesPage = () => {
             <div style={styles.formHeader}>
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  CodeChef Account Setup
+                  {t('profiles.ccSetupTitle')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.2rem' }}>
                   {ccStatus
-                    ? `Currently connected to CodeChef username '${ccStatus.handle}'.`
-                    : 'Enter your personal CodeChef username to sync recent submissions.'}
+                    ? t('profiles.ccSetupConnected', { handle: ccStatus.handle })
+                    : t('profiles.ccSetupEmpty')}
                 </p>
               </div>
 
@@ -456,16 +551,17 @@ const MyProfilesPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync Submissions'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('profiles.syncing') : t('profiles.syncSubmissions')}</span>
                 </button>
               )}
             </div>
 
             <form onSubmit={(e) => handleConnect(e, 'codechef')} style={styles.form}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxWidth: '400px', width: '100%' }}>
-                <label style={styles.label}>CodeChef Username</label>
+                <label htmlFor="prof-cc-handle" style={styles.label}>{t('profiles.ccUserLabel')}</label>
                 <input
+                  id="prof-cc-handle"
                   type="text"
                   placeholder="e.g. admin, chef_user"
                   value={ccHandle}
@@ -475,8 +571,56 @@ const MyProfilesPage = () => {
               </div>
 
               <button type="submit" className="btn-secondary" disabled={connecting} style={{ alignSelf: 'flex-end' }}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : ccStatus ? 'Update Username' : 'Connect CodeChef'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('profiles.validating') : ccStatus ? t('profiles.updateUsername') : t('profiles.connectPlatform', { platform: 'CodeChef' })}</span>
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* AtCoder Form & Status */}
+        {activePlatformTab === 'atcoder' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={styles.formHeader}>
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
+                  {t('profiles.acSetupTitle')}
+                </h3>
+                <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.2rem' }}>
+                  {acStatus
+                    ? t('profiles.acSetupConnected', { handle: acStatus.handle })
+                    : t('profiles.acSetupEmpty')}
+                </p>
+              </div>
+
+              {acStatus && (
+                <button
+                  onClick={() => handleSync('atcoder')}
+                  disabled={syncing}
+                  className="btn-primary"
+                >
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('profiles.syncing') : t('profiles.syncSubmissions')}</span>
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={(e) => handleConnect(e, 'atcoder')} style={styles.form}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxWidth: '400px', width: '100%' }}>
+                <label htmlFor="prof-ac-handle" style={styles.label}>{t('profiles.acHandleLabel')}</label>
+                <input
+                  id="prof-ac-handle"
+                  type="text"
+                  placeholder="e.g. tourist, rng_58"
+                  value={acHandle}
+                  onChange={(e) => setAcHandle(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+
+              <button type="submit" className="btn-secondary" disabled={connecting} style={{ alignSelf: 'flex-end' }}>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('profiles.validating') : acStatus ? t('profiles.updateHandle') : t('profiles.connectPlatform', { platform: 'AtCoder' })}</span>
               </button>
             </form>
           </div>
@@ -488,26 +632,34 @@ const MyProfilesPage = () => {
             <div style={styles.formHeader}>
               <div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  GitHub Repository Integration
+                  {t('profiles.ghSetupTitle')}
                 </h3>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.2rem' }}>
                   {ghStatus
-                    ? `Connected to '${ghStatus.handle}'. Submissions without stored source code will dynamically look up matching solutions in this repository.`
-                    : 'Connect your personal GitHub repository (e.g. https://github.com/Satya1296/Leetcode-solutions) to automatically look up and display actual source code for your submissions.'}
+                    ? t('profiles.ghSetupConnected', { handle: ghStatus.handle })
+                    : t('profiles.ghSetupEmpty')}
                 </p>
               </div>
 
               {ghStatus && (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <button
+                    onClick={handleSyncGitHub}
+                    disabled={ghSyncing || disconnecting}
+                    className="btn-primary"
+                  >
+                    <RefreshCw size={16} className={ghSyncing ? 'spin' : ''} aria-hidden="true" />
+                    <span>{ghSyncing ? t('profiles.syncAndAnalyse') : t('profiles.syncGitHub')}</span>
+                  </button>
+                  <button
                     onClick={handleDisconnectGitHub}
-                    disabled={disconnecting}
+                    disabled={disconnecting || ghSyncing}
                     className="btn-secondary"
                     style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.3)' }}
-                    title="Disconnect repository"
+                    title={t('profiles.disconnectRepo')}
                   >
-                    <Trash2 size={16} />
-                    <span>{disconnecting ? 'Disconnecting...' : 'Disconnect Repository'}</span>
+                    <Trash2 size={16} aria-hidden="true" />
+                    <span>{disconnecting ? t('profiles.disconnecting') : t('profiles.disconnectRepo')}</span>
                   </button>
                 </div>
               )}
@@ -516,8 +668,9 @@ const MyProfilesPage = () => {
             {/* Connection Form */}
             <form onSubmit={(e) => handleConnect(e, 'github')} style={styles.form}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1.5, minWidth: '240px' }}>
-                <label style={styles.label}>GitHub Repository URL</label>
+                <label htmlFor="prof-gh-url" style={styles.label}>{t('profiles.ghRepoLabel')}</label>
                 <input
+                  id="prof-gh-url"
                   type="text"
                   placeholder="https://github.com/owner/repo or owner/repo"
                   value={ghRepoUrl}
@@ -527,10 +680,11 @@ const MyProfilesPage = () => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, minWidth: '200px' }}>
-                <label style={styles.label}>Personal Access Token (Optional)</label>
+                <label htmlFor="prof-gh-token" style={styles.label}>{t('profiles.ghTokenLabel')}</label>
                 <input
+                  id="prof-gh-token"
                   type="password"
-                  placeholder="ghp_xxx (for private repos)"
+                  placeholder="ghp_xxx"
                   value={ghAccessToken}
                   onChange={(e) => setGhAccessToken(e.target.value)}
                   className="input-field"
@@ -538,8 +692,8 @@ const MyProfilesPage = () => {
               </div>
 
               <button type="submit" className="btn-secondary" disabled={connecting} style={{ alignSelf: 'flex-end' }}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : ghStatus ? 'Update Repository' : 'Connect Repository'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('profiles.validating') : ghStatus ? t('profiles.updateRepo') : t('profiles.connectRepo')}</span>
               </button>
             </form>
 
@@ -556,9 +710,9 @@ const MyProfilesPage = () => {
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <CheckCircle size={18} color="#34d399" />
+                    <CheckCircle size={18} color="#34d399" aria-hidden="true" />
                     <span style={{ fontWeight: '600', color: '#f3f4f6', fontSize: '0.9rem' }}>
-                      Repository Connected & Accessible
+                      {t('profiles.repoConnected')}
                     </span>
                   </div>
                   <a
@@ -567,36 +721,102 @@ const MyProfilesPage = () => {
                     rel="noreferrer"
                     style={{ fontSize: '0.8rem', color: '#a5b4fc', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                   >
-                    <span>View Repository on GitHub</span>
-                    <ExternalLink size={13} />
+                    <span>{t('profiles.viewOnGh')}</span>
+                    <ExternalLink size={13} aria-hidden="true" />
                   </a>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginTop: '0.25rem' }}>
                   <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.6rem 0.85rem', borderRadius: '6px' }}>
-                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Target Repository</div>
+                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{t('profiles.targetRepo')}</div>
                     <div style={{ fontSize: '0.88rem', fontWeight: '600', color: '#e5e7eb', marginTop: '0.15rem' }}>
                       {ghStatus.handle}
                     </div>
                   </div>
 
                   <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.6rem 0.85rem', borderRadius: '6px' }}>
-                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Dynamic Lookup Mode</div>
+                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{t('profiles.precomputedMode')}</div>
                     <div style={{ fontSize: '0.88rem', fontWeight: '600', color: '#34d399', marginTop: '0.15rem' }}>
-                      Active (On-Demand)
+                      {ghSyncing ? t('profiles.syncingBg') : t('profiles.batchMode')}
                     </div>
                   </div>
 
                   <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.6rem 0.85rem', borderRadius: '6px' }}>
-                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Solutions Linked & Cached</div>
+                    <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{t('profiles.uniqueProblemsLabel')}</div>
                     <div style={{ fontSize: '0.88rem', fontWeight: '600', color: '#a5b4fc', marginTop: '0.15rem' }}>
-                      {ghStatus.total_submissions_synced} submissions
+                      {t('profiles.problemsUnit', { count: ghSyncStatus?.unique_problems_count ?? ghStatus.total_submissions_synced })}
                     </div>
                   </div>
                 </div>
 
+                {/* Live Sync Progress & Counters */}
+                {ghSyncStatus && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#cbd5e1', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <span>
+                        {t('profiles.ghDiscovered')}: <strong>{ghSyncStatus.files_discovered}</strong> ·{' '}
+                        {t('profiles.ghAnalysed')}: <strong style={{ color: '#34d399' }}>{ghSyncStatus.files_analysed}</strong> ·{' '}
+                        {t('profiles.ghSkipped')}: <strong style={{ color: '#93c5fd' }}>{ghSyncStatus.files_skipped}</strong> ·{' '}
+                        {t('profiles.ghFailed')}: <strong style={{ color: ghSyncStatus.files_failed > 0 ? '#f87171' : '#9ca3af' }}>{ghSyncStatus.files_failed}</strong>
+                      </span>
+                      <span>{ghSyncStatus.progress_percent ?? 0}%</span>
+                    </div>
+
+                    <div style={{ width: '100%', height: '7px', borderRadius: '9999px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                      <div style={{
+                        width: `${Math.min(100, ghSyncStatus.progress_percent ?? 0)}%`,
+                        height: '100%',
+                        background: ghSyncStatus.state === 'failed' ? '#ef4444' : 'linear-gradient(90deg, #6366f1, #10b981)',
+                        transition: 'width 0.3s ease',
+                      }} />
+                    </div>
+
+                    {ghSyncStatus.current_file && ghSyncing && (
+                      <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                        {t('profiles.analysingFile')}: <code>{ghSyncStatus.current_file}</code>
+                      </div>
+                    )}
+
+                    {ghSyncStatus.precomputed_algorithms?.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.2rem' }}>
+                        {ghSyncStatus.precomputed_algorithms.slice(0, 10).map((a) => (
+                          <span key={a.algorithm} style={{
+                            fontSize: '0.74rem',
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '9999px',
+                            background: 'rgba(99, 102, 241, 0.14)',
+                            border: '1px solid rgba(99, 102, 241, 0.3)',
+                            color: '#c7d2fe',
+                          }}>
+                            {a.algorithm}: <strong>{a.unique_solutions_count}</strong>
+                            {a.most_used_approach ? ` (${a.most_used_approach})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {ghSyncStatus.failed_or_pending_files?.length > 0 && (
+                      <div style={{
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        border: '1px solid rgba(239, 68, 68, 0.25)',
+                        borderRadius: '6px',
+                        padding: '0.55rem 0.75rem',
+                        fontSize: '0.75rem',
+                        color: '#fca5a5',
+                      }}>
+                        <strong>{t('profiles.pendingFailedTitle', { count: ghSyncStatus.failed_or_pending_files.length })}:</strong>
+                        {ghSyncStatus.failed_or_pending_files.slice(0, 5).map((f) => (
+                          <div key={f.file_path} style={{ marginTop: '0.2rem' }}>
+                            • <code>{f.file_path}</code> [{f.status}] — {f.error_message || t('profiles.couldNotAnalyse')}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <p style={{ fontSize: '0.78rem', color: '#9ca3af', margin: 0, lineHeight: 1.5 }}>
-                  When you click <strong>View Code</strong> on an existing LeetCode submission in the Submissions Explorer, the system will search this repository for the matching solution, display the code and original GitHub file link, and cache it for fast subsequent views.
+                  {t('profiles.ghSyncHelp')}
                 </p>
               </div>
             )}
