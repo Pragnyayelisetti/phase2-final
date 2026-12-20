@@ -82,7 +82,7 @@ Mastery = 100 × (w1·AcceptRate + w2·AttemptsScore + w3·DifficultyScore + w4�
 where w1 + w2 + w3 + w4 = 1
 ```
 
-Weights used: `w1 = FILL, w2 = FILL, w3 = FILL, w4 = FILL`. Full normalisation rules are in [`docs/MASTERY_MODEL.md`](docs/MASTERY_MODEL.md).
+Weights used: `w1 = 35, w2 = 25, w3 = 20, w4 = 20`. 
 
 ### 3. Plan practice
 The planner takes the three weakest topics and selects unsolved Codeforces problems rated between your comfort rating +100 and +300. Each day gets 3–5 problems, each with a reason such as *"multiple unsuccessful attempts in Dynamic Programming."*
