@@ -51,7 +51,7 @@ def test_successful_registration():
         json={
             "email": "alice@example.com",
             "username": "alice123",
-            "password": "secretpassword",
+            "password": "SecretPassword123",
         },
     )
     assert response.status_code == 201
@@ -66,11 +66,11 @@ def test_successful_registration():
 def test_duplicate_email_rejection():
     client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice", "password": "Password123"},
     )
     response = client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice2", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice2", "password": "Password123"},
     )
     assert response.status_code == 400
     assert "email already exists" in response.json()["detail"].lower()
@@ -79,11 +79,11 @@ def test_duplicate_email_rejection():
 def test_duplicate_username_rejection():
     client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice", "password": "Password123"},
     )
     response = client.post(
         "/api/auth/register",
-        json={"email": "bob@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "bob@example.com", "username": "alice", "password": "Password123"},
     )
     assert response.status_code == 400
     assert "username is already taken" in response.json()["detail"].lower()
@@ -92,19 +92,19 @@ def test_duplicate_username_rejection():
 def test_successful_login():
     client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice", "password": "Password123"},
     )
 
     response1 = client.post(
         "/api/auth/login",
-        json={"email_or_username": "alice@example.com", "password": "pass123"},
+        json={"email_or_username": "alice@example.com", "password": "Password123"},
     )
     assert response1.status_code == 200
     assert "access_token" in response1.json()
 
     response2 = client.post(
         "/api/auth/login",
-        json={"email_or_username": "alice", "password": "pass123"},
+        json={"email_or_username": "alice", "password": "Password123"},
     )
     assert response2.status_code == 200
     assert "access_token" in response2.json()
@@ -113,11 +113,11 @@ def test_successful_login():
 def test_incorrect_password_rejection():
     client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice", "password": "Password123"},
     )
     response = client.post(
         "/api/auth/login",
-        json={"email_or_username": "alice", "password": "wrongpassword"},
+        json={"email_or_username": "alice", "password": "wrongpassword1"},
     )
     assert response.status_code == 401
     assert "incorrect" in response.json()["detail"].lower()
@@ -126,7 +126,7 @@ def test_incorrect_password_rejection():
 def test_get_me_authenticated():
     reg = client.post(
         "/api/auth/register",
-        json={"email": "alice@example.com", "username": "alice", "password": "pass123"},
+        json={"email": "alice@example.com", "username": "alice", "password": "Password123"},
     ).json()
 
     token = reg["access_token"]

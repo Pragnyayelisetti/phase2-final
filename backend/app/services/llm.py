@@ -192,6 +192,10 @@ class LLMService:
         Deterministic mock response generator for offline testing and unconfigured environments.
         Extracts structured analytics and retrieved context blocks strictly from the prompt.
         """
+        # Detect requested answer language ('en', 'te', 'hi')
+        lang_match = re.search(r"Answer Language:\s*(en|te|hi)\b", user_prompt, re.IGNORECASE)
+        lang_code = lang_match.group(1).lower() if lang_match else "en"
+
         # Extract intent
         intent_match = re.search(r"Detected Question Intent:\s*(.+)", user_prompt)
         intent = intent_match.group(1).strip() if intent_match else "DIRECT"
@@ -200,16 +204,24 @@ class LLMService:
         analytics_match = re.search(r"<user_analytics_summary>(.*?)</user_analytics_summary>", user_prompt, re.DOTALL)
         analytics_text = analytics_match.group(1).strip() if analytics_match else ""
 
-        # Extract retrieved context block
-        context_match = re.search(r"<retrieved_context>(.*?)</retrieved_context>", user_prompt, re.DOTALL)
+        # Extract retrieved context block (supports R4 trusted="false" attribute)
+        context_match = re.search(r"<retrieved_context[^>]*>(.*?)</retrieved_context>", user_prompt, re.DOTALL)
         context_text = context_match.group(1).strip() if context_match else ""
 
         if not context_text and not analytics_text:
-            return "I couldn't find sufficiently relevant submissions in your personal database to answer that from your personal history."
+            no_data_msgs = {
+                "en": "I couldn't find sufficiently relevant submissions in your personal database to answer that from your personal history.",
+                "te": "మీ వ్యక్తిగత database లో ఈ ప్రశ్నకు తగిన relevant submissions కనిపించలేదు.",
+                "hi": "आपके व्यक्तिगत database में इस प्रश्न के लिए पर्याप्त relevant submissions नहीं मिलीं।",
+            }
+            return no_data_msgs.get(lang_code, no_data_msgs["en"])
 
-        # Parse submissions from context
+        # Parse submissions from context (supports R4 <untrusted_submission_data> and legacy delimiter)
         submissions = []
-        blocks = context_text.split("--- SUBMISSION #")
+        if "<untrusted_submission_data" in context_text:
+            blocks = re.split(r'<untrusted_submission_data[^>]*>', context_text)
+        else:
+            blocks = context_text.split("--- SUBMISSION #")
         for block in blocks[1:]:
             title_match = re.search(r"Problem Title:\s*(.+?)\s*\(ID:\s*(.*?)\)", block)
             platform_match = re.search(r"Platform:\s*(.+?)\s*\|", block)
@@ -240,6 +252,16 @@ class LLMService:
         user_q = user_q_match.group(1).lower().strip() if user_q_match else ""
 
         has_relevant_subs = len(submissions) > 0 and "[No relevant submissions found" not in context_text
+
+        # Multilingual mock coaching templates for Telugu ('te') and Hindi ('hi')
+        # Keeps problem titles, code patterns, technical terms, and identifiers unchanged.
+        if lang_code in {"te", "hi"}:
+            return self._format_multilingual_mock_response(
+                lang_code=lang_code,
+                submissions=submissions,
+                has_relevant_subs=has_relevant_subs,
+                user_q=user_q,
+            )
 
         # Concept 1: Binary Search
         if any(k in user_q for k in ["binary search", "binarysearch", "bsearch"]):
@@ -409,6 +431,107 @@ class LLMService:
             "3. Upload or synchronize your solutions with attached source code for deeper mentorship.\n\n"
             "### In One Line\n"
             "Build initial hands-on practice in this topic to establish your personal problem-solving pattern."
+        )
+
+
+    def _format_multilingual_mock_response(
+        self,
+        *,
+        lang_code: str,
+        submissions: list,
+        has_relevant_subs: bool,
+        user_q: str,
+    ) -> str:
+        """
+        Generate natural Telugu (with Tenglish technical terms) or Hindi (with familiar
+        English technical terms) mock coaching responses while keeping problem names,
+        code patterns, tags, and technical identifiers untouched.
+        """
+        if not has_relevant_subs:
+            if lang_code == "te":
+                return (
+                    "### 💡 నా Approach\n"
+                    "- ఈ topic పై మీ వ్యక్తిగత history లో ఎలాంటి submissions record కాలేదు.\n"
+                    "- Source code లేదా metadata లేకపోవడం వల్ల మీ approach ను విశ్లేషించలేము.\n\n"
+                    "### ⚠️ నా Mistakes\n"
+                    "- ప్రత్యేకమైన mistake ను గుర్తించడానికి తగిన evidence లేదు.\n\n"
+                    "### 🚀 Next Steps\n"
+                    "1. ముందుగా easy-rated problems తో ఈ concept ను practice చేయండి.\n"
+                    "2. Code రాయడానికి ముందు sample test cases ను hand-trace చేయండి.\n"
+                    "3. లోతైన feedback కోసం మీ source code ను attach చేయండి.\n\n"
+                    "### ఒక్క లైన్‌లో\n"
+                    "మీ coding pattern ను నిర్మించుకోవడానికి ముందుగా కొన్ని basic problems solve చేయండి."
+                )
+            return (
+                "### 💡 मेरा Approach\n"
+                "- इस topic पर आपके व्यक्तिगत इतिहास में कोई submissions record नहीं हैं।\n"
+                "- Source code या metadata उपलब्ध न होने के कारण आपके approach का विश्लेषण नहीं किया जा सकता।\n\n"
+                "### ⚠️ मेरी Mistakes\n"
+                "- किसी विशेष mistake की पहचान के लिए पर्याप्त evidence उपलब्ध नहीं है।\n\n"
+                "### 🚀 Next Steps\n"
+                "1. पहले इस concept के easy-rated problems से practice शुरू करें।\n"
+                "2. Code लिखने से पहले sample test cases को hand-trace करें।\n"
+                "3. बेहतर analysis के लिए अपना source code attach या sync करें।\n\n"
+                "### एक लाइन में\n"
+                "अपना personal problem-solving pattern बनाने के लिए इस topic में शुरुआती practice करें।"
+            )
+
+        first = submissions[0]
+        title = first.get("title", "Unknown Problem")
+        has_code_sub = any(s.get("has_code") for s in submissions)
+        has_failed = any(s.get("verdict") not in ["ACCEPTED", "OK"] for s in submissions)
+        valid_patterns = [
+            s["patterns"] for s in submissions
+            if s.get("patterns") and s["patterns"] != "Source code unavailable"
+        ]
+        pat_str = valid_patterns[0] if valid_patterns else ""
+
+        if lang_code == "te":
+            if has_code_sub and pat_str:
+                approach = f"- `{title}` లో మీ source code `{pat_str}` pattern ను ఉపయోగిస్తోంది."
+            else:
+                approach = f"- `{title}` submission ప్రస్తుతం metadata-only గా ఉంది (source code attach కాలేదు)."
+            mistakes = (
+                "- కొన్ని non-accepted verdicts చూస్తే edge cases లేదా constraints దగ్గర చిన్న పొరపాట్లు జరిగినట్లు కనిపిస్తోంది."
+                if has_failed
+                else "- ప్రత్యేకమైన mistake ను గుర్తించడానికి తగిన evidence లేదు."
+            )
+            return (
+                "### 💡 నా Approach\n"
+                f"{approach}\n"
+                "- Problem requirements ను నేరుగా solve చేసే విధంగా మీరు logic రాశారు.\n\n"
+                "### ⚠️ నా Mistakes\n"
+                f"{mistakes}\n\n"
+                "### 🚀 Next Steps\n"
+                "1. Submit చేసే ముందు `n=0`, `n=1`, max constraints వంటి corner cases check చేయండి.\n"
+                "2. Line-by-line review కోసం మీ source code ను attach చేయండి.\n"
+                "3. Doubt ఉన్నప్పుడు brute-force solution తో compare చేయండి.\n\n"
+                "### ఒక్క లైన్‌లో\n"
+                "Boundary conditions సరిగ్గా check చేస్తే మొదటి attempt లోనే AC వచ్చే అవకాశం పెరుగుతుంది."
+            )
+
+        # Hindi ('hi')
+        if has_code_sub and pat_str:
+            approach = f"- `{title}` में आपका source code `{pat_str}` pattern का उपयोग करता है।"
+        else:
+            approach = f"- `{title}` submission अभी metadata-only है (source code attach नहीं है)।"
+        mistakes = (
+            "- कुछ non-accepted verdicts से पता चलता है कि edge cases या constraints में कभी-कभी चूक हुई है।"
+            if has_failed
+            else "- किसी विशेष mistake की पहचान के लिए पर्याप्त evidence उपलब्ध नहीं है।"
+        )
+        return (
+            "### 💡 मेरा Approach\n"
+            f"{approach}\n"
+            "- आपने problem requirements के अनुसार सीधे और साफ़ logic लिखा है।\n\n"
+            "### ⚠️ मेरी Mistakes\n"
+            f"{mistakes}\n\n"
+            "### 🚀 Next Steps\n"
+            "1. Submit करने से पहले `n=0`, `n=1` और max constraints जैसे corner cases जाँचें।\n"
+            "2. Line-by-line review के लिए अपना source code attach करें।\n"
+            "3. संदेह होने पर brute-force check से अपने output की तुलना करें।\n\n"
+            "### एक लाइन में\n"
+            "Boundary conditions को पहले verify करने से पहली ही कोशिश में AC पाने की संभावना बढ़ती है।"
         )
 
 

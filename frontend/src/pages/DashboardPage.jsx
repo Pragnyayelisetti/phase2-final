@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { platformApi, submissionApi } from '../services/api';
 import StatCard from '../components/StatCard';
 import SubmissionsTable from '../components/SubmissionsTable';
 import CodeViewerModal from '../components/CodeViewerModal';
+import TopicMasterySection from '../components/TopicMasterySection';
 import {
   Code,
   CheckCircle,
@@ -17,6 +19,7 @@ import {
 
 const DashboardPage = () => {
   const { user } = useAuth();
+  const { t } = useTranslation();
 
   // Platform State
   const [activePlatformTab, setActivePlatformTab] = useState('codeforces');
@@ -26,6 +29,7 @@ const DashboardPage = () => {
 
   const [lcHandleInput, setLcHandleInput] = useState('');
   const [ccHandleInput, setCcHandleInput] = useState('');
+  const [acHandleInput, setAcHandleInput] = useState('');
 
   const [platformStatuses, setPlatformStatuses] = useState([]);
   const [statsData, setStatsData] = useState(null);
@@ -58,6 +62,9 @@ const DashboardPage = () => {
 
         const cc = statuses.find((s) => s.platform === 'codechef');
         if (cc) setCcHandleInput(cc.handle);
+
+        const ac = statuses.find((s) => s.platform === 'atcoder');
+        if (ac) setAcHandleInput(ac.handle);
       } catch (err) {
         setPlatformStatuses([]);
       }
@@ -75,7 +82,7 @@ const DashboardPage = () => {
       setSubmissions(subsData);
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
-      setError('Failed to fetch user submission records.');
+      setError(t('dashboard.loadError'));
     } finally {
       setLoadingSubs(false);
     }
@@ -100,15 +107,19 @@ const DashboardPage = () => {
           cfApiKeyInput.trim() || null,
           cfApiSecretInput.trim() || null
         );
-        setSyncMessage(`Codeforces handle '${res.handle}' connected successfully!`);
+        setSyncMessage(t('dashboard.connectedSuccess', { platform: 'Codeforces', handle: res.handle }));
       } else if (platform === 'leetcode') {
         if (!lcHandleInput.trim()) return;
         const res = await platformApi.connectLeetCode(lcHandleInput.trim());
-        setSyncMessage(`LeetCode user '${res.handle}' connected successfully!`);
+        setSyncMessage(t('dashboard.connectedSuccess', { platform: 'LeetCode', handle: res.handle }));
       } else if (platform === 'codechef') {
         if (!ccHandleInput.trim()) return;
         const res = await platformApi.connectCodeChef(ccHandleInput.trim());
-        setSyncMessage(`CodeChef user '${res.handle}' connected successfully!`);
+        setSyncMessage(t('dashboard.connectedSuccess', { platform: 'CodeChef', handle: res.handle }));
+      } else if (platform === 'atcoder') {
+        if (!acHandleInput.trim()) return;
+        const res = await platformApi.connectAtCoder(acHandleInput.trim());
+        setSyncMessage(t('dashboard.connectedSuccess', { platform: 'AtCoder', handle: res.handle }));
       }
       await loadDashboardData();
     } catch (err) {
@@ -119,7 +130,7 @@ const DashboardPage = () => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to connect ${platform} profile.`;
+        msg = err.message || t('dashboard.connectFailed', { platform });
       }
       setError(msg);
     } finally {
@@ -141,6 +152,8 @@ const DashboardPage = () => {
         syncRes = await platformApi.syncLeetCode();
       } else if (platform === 'codechef') {
         syncRes = await platformApi.syncCodeChef();
+      } else if (platform === 'atcoder') {
+        syncRes = await platformApi.syncAtCoder();
       }
       setSyncMessage(syncRes.message);
       await loadDashboardData();
@@ -152,7 +165,7 @@ const DashboardPage = () => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to sync ${platform} submissions.`;
+        msg = err.message || t('dashboard.syncFailed', { platform });
       }
       setError(msg);
     } finally {
@@ -166,6 +179,23 @@ const DashboardPage = () => {
   const cfStatus = getStatusForPlatform('codeforces');
   const lcStatus = getStatusForPlatform('leetcode');
   const ccStatus = getStatusForPlatform('codechef');
+  const acStatus = getStatusForPlatform('atcoder');
+  const ghStatus = getStatusForPlatform('github');
+
+  const handleSyncGitHubFromDashboard = async () => {
+    setSyncing(true);
+    setSyncMessage('');
+    setError('');
+    try {
+      const res = await platformApi.syncGitHub(false);
+      setSyncMessage(res.message || t('dashboard.ghSyncedMsg'));
+      await loadDashboardData();
+    } catch (err) {
+      setError(err.response?.data?.detail || err.message || t('dashboard.ghSyncFailed'));
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <div style={styles.container}>
@@ -173,15 +203,15 @@ const DashboardPage = () => {
       <div className="glass-panel" style={styles.welcomeBanner}>
         <div>
           <h1 style={styles.welcomeTitle}>
-            Welcome back, <span style={styles.highlightName}>{user?.username}</span> 👋
+            {t('dashboard.welcome')}, <span style={styles.highlightName}>{user?.username}</span>
           </h1>
           <p style={styles.welcomeSubtitle}>
-            Multi-platform competitive programming knowledge system (Codeforces, LeetCode, CodeChef).
+            {t('dashboard.subtitle')}
           </p>
         </div>
 
         <div style={styles.userBadge}>
-          <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>Authenticated User ID</span>
+          <span style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>{t('dashboard.authenticatedUserId')}</span>
           <span style={{ fontSize: '0.85rem', fontWeight: '600', color: '#a5b4fc', fontFamily: 'var(--font-code)' }}>
             {user?.id}
           </span>
@@ -224,6 +254,17 @@ const DashboardPage = () => {
             <Database size={16} color="#34d399" /> CodeChef
             {ccStatus && <span style={styles.activeDot} />}
           </button>
+
+          <button
+            onClick={() => setActivePlatformTab('atcoder')}
+            style={{
+              ...styles.platformTabBtn,
+              ...(activePlatformTab === 'atcoder' ? styles.platformTabBtnActive : {}),
+            }}
+          >
+            <Code size={16} color="#38bdf8" /> AtCoder
+            {acStatus && <span style={styles.activeDot} />}
+          </button>
         </div>
 
         {/* Codeforces Form */}
@@ -231,15 +272,17 @@ const DashboardPage = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={styles.cfHeader}>
               <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  Codeforces Connection
-                </h3>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
+                  {t('dashboard.cfConnection')}
+                </h2>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
                   {cfStatus
-                    ? `Connected: ${cfStatus.handle} (${cfStatus.total_submissions_synced} synced, ${
-                        cfStatus.has_api_credentials ? 'Authenticated Source Retrieval Active' : 'Metadata Only'
-                      })`
-                    : 'Enter your Codeforces handle (and optional API Key/Secret for automated source retrieval)'}
+                    ? t('dashboard.connectedCf', {
+                        handle: cfStatus.handle,
+                        count: cfStatus.total_submissions_synced,
+                        mode: cfStatus.has_api_credentials ? t('dashboard.fullAuthActive') : t('dashboard.metadataOnlyLabel'),
+                      })
+                    : t('dashboard.cfPrompt')}
                 </p>
               </div>
 
@@ -249,8 +292,8 @@ const DashboardPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync Codeforces'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('dashboard.syncing') : t('dashboard.syncPlatform', { platform: 'Codeforces' })}</span>
                 </button>
               )}
             </div>
@@ -258,7 +301,8 @@ const DashboardPage = () => {
             <form onSubmit={(e) => handleConnectPlatform(e, 'codeforces')} style={styles.cfForm}>
               <input
                 type="text"
-                placeholder="Codeforces Handle (e.g. tourist)"
+                aria-label={t('profiles.cfHandleLabel')}
+                placeholder={t('dashboard.cfHandlePh')}
                 value={cfHandleInput}
                 onChange={(e) => setCfHandleInput(e.target.value)}
                 className="input-field"
@@ -267,7 +311,8 @@ const DashboardPage = () => {
 
               <input
                 type="text"
-                placeholder="Optional API Key"
+                aria-label={t('dashboard.apiKeyOptional')}
+                placeholder={t('dashboard.apiKeyOptional')}
                 value={cfApiKeyInput}
                 onChange={(e) => setCfApiKeyInput(e.target.value)}
                 className="input-field"
@@ -276,7 +321,8 @@ const DashboardPage = () => {
 
               <input
                 type="password"
-                placeholder="Optional API Secret"
+                aria-label={t('dashboard.apiSecretOptional')}
+                placeholder={t('dashboard.apiSecretOptional')}
                 value={cfApiSecretInput}
                 onChange={(e) => setCfApiSecretInput(e.target.value)}
                 className="input-field"
@@ -284,8 +330,8 @@ const DashboardPage = () => {
               />
 
               <button type="submit" className="btn-secondary" disabled={connecting}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : cfStatus ? 'Update Profile' : 'Connect Profile'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('dashboard.validating') : cfStatus ? t('dashboard.updateProfile') : t('dashboard.connectProfile')}</span>
               </button>
             </form>
           </div>
@@ -296,13 +342,13 @@ const DashboardPage = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={styles.cfHeader}>
               <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  LeetCode Connection
-                </h3>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
+                  {t('dashboard.lcConnection')}
+                </h2>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
                   {lcStatus
-                    ? `Connected Username: ${lcStatus.handle} (${lcStatus.total_submissions_synced} synced)`
-                    : 'Enter your LeetCode username to sync recent submissions metadata'}
+                    ? t('dashboard.connectedUser', { handle: lcStatus.handle, count: lcStatus.total_submissions_synced })
+                    : t('dashboard.lcPrompt')}
                 </p>
               </div>
 
@@ -312,8 +358,8 @@ const DashboardPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync LeetCode'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('dashboard.syncing') : t('dashboard.syncPlatform', { platform: 'LeetCode' })}</span>
                 </button>
               )}
             </div>
@@ -321,7 +367,8 @@ const DashboardPage = () => {
             <form onSubmit={(e) => handleConnectPlatform(e, 'leetcode')} style={styles.cfForm}>
               <input
                 type="text"
-                placeholder="LeetCode Username"
+                aria-label={t('profiles.lcUserLabel')}
+                placeholder={t('dashboard.usernamePlaceholder', { platform: 'LeetCode' })}
                 value={lcHandleInput}
                 onChange={(e) => setLcHandleInput(e.target.value)}
                 className="input-field"
@@ -329,8 +376,8 @@ const DashboardPage = () => {
               />
 
               <button type="submit" className="btn-secondary" disabled={connecting}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : lcStatus ? 'Update Username' : 'Connect LeetCode'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('dashboard.validating') : lcStatus ? t('dashboard.updateUsername') : t('dashboard.connectPlatform', { platform: 'LeetCode' })}</span>
               </button>
             </form>
           </div>
@@ -341,13 +388,13 @@ const DashboardPage = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={styles.cfHeader}>
               <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
-                  CodeChef Connection
-                </h3>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
+                  {t('dashboard.ccConnection')}
+                </h2>
                 <p style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
                   {ccStatus
-                    ? `Connected Username: ${ccStatus.handle} (${ccStatus.total_submissions_synced} synced)`
-                    : 'Enter your CodeChef username to sync submissions metadata'}
+                    ? t('dashboard.connectedUser', { handle: ccStatus.handle, count: ccStatus.total_submissions_synced })
+                    : t('dashboard.ccPrompt')}
                 </p>
               </div>
 
@@ -357,8 +404,8 @@ const DashboardPage = () => {
                   disabled={syncing}
                   className="btn-primary"
                 >
-                  <RefreshCw size={16} className={syncing ? 'spin' : ''} />
-                  <span>{syncing ? 'Syncing...' : 'Sync CodeChef'}</span>
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('dashboard.syncing') : t('dashboard.syncPlatform', { platform: 'CodeChef' })}</span>
                 </button>
               )}
             </div>
@@ -366,7 +413,8 @@ const DashboardPage = () => {
             <form onSubmit={(e) => handleConnectPlatform(e, 'codechef')} style={styles.cfForm}>
               <input
                 type="text"
-                placeholder="CodeChef Username"
+                aria-label={t('profiles.ccUserLabel')}
+                placeholder={t('dashboard.usernamePlaceholder', { platform: 'CodeChef' })}
                 value={ccHandleInput}
                 onChange={(e) => setCcHandleInput(e.target.value)}
                 className="input-field"
@@ -374,8 +422,54 @@ const DashboardPage = () => {
               />
 
               <button type="submit" className="btn-secondary" disabled={connecting}>
-                <LinkIcon size={16} />
-                <span>{connecting ? 'Validating...' : ccStatus ? 'Update Username' : 'Connect CodeChef'}</span>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('dashboard.validating') : ccStatus ? t('dashboard.updateUsername') : t('dashboard.connectPlatform', { platform: 'CodeChef' })}</span>
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* AtCoder Form */}
+        {activePlatformTab === 'atcoder' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={styles.cfHeader}>
+              <div>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f3f4f6' }}>
+                  {t('dashboard.acConnection')}
+                </h2>
+                <p style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
+                  {acStatus
+                    ? t('dashboard.connectedAc', { handle: acStatus.handle, count: acStatus.total_submissions_synced })
+                    : t('dashboard.acPrompt')}
+                </p>
+              </div>
+
+              {acStatus && (
+                <button
+                  onClick={() => handleSyncPlatform('atcoder')}
+                  disabled={syncing}
+                  className="btn-primary"
+                >
+                  <RefreshCw size={16} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                  <span>{syncing ? t('dashboard.syncing') : t('dashboard.syncPlatform', { platform: 'AtCoder' })}</span>
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={(e) => handleConnectPlatform(e, 'atcoder')} style={styles.cfForm}>
+              <input
+                type="text"
+                aria-label={t('profiles.acHandleLabel')}
+                placeholder={t('dashboard.acHandlePh')}
+                value={acHandleInput}
+                onChange={(e) => setAcHandleInput(e.target.value)}
+                className="input-field"
+                style={{ maxWidth: '360px' }}
+              />
+
+              <button type="submit" className="btn-secondary" disabled={connecting}>
+                <LinkIcon size={16} aria-hidden="true" />
+                <span>{connecting ? t('dashboard.validating') : acStatus ? t('dashboard.updateHandle') : t('dashboard.connectPlatform', { platform: 'AtCoder' })}</span>
               </button>
             </form>
           </div>
@@ -401,7 +495,7 @@ const DashboardPage = () => {
         <StatCard
           title="Codeforces"
           value={statsData ? statsData.codeforces_count : 0}
-          subtitle="Submissions synced"
+          subtitle={t('dashboard.submissionsSynced')}
           icon={Flame}
           color="#f59e0b"
         />
@@ -409,7 +503,7 @@ const DashboardPage = () => {
         <StatCard
           title="LeetCode"
           value={statsData ? statsData.leetcode_count : 0}
-          subtitle="Submissions synced"
+          subtitle={t('dashboard.submissionsSynced')}
           icon={Code}
           color="#fbbf24"
         />
@@ -417,28 +511,92 @@ const DashboardPage = () => {
         <StatCard
           title="CodeChef"
           value={statsData ? statsData.codechef_count : 0}
-          subtitle="Submissions synced"
+          subtitle={t('dashboard.submissionsSynced')}
           icon={Database}
           color="#34d399"
         />
 
         <StatCard
-          title="Source Code Ratio"
+          title="AtCoder"
+          value={statsData ? (statsData.atcoder_count ?? 0) : 0}
+          subtitle={t('dashboard.submissionsSynced')}
+          icon={Code}
+          color="#38bdf8"
+        />
+
+        <StatCard
+          title={t('dashboard.sourceCodeRatio')}
           value={statsData ? `${statsData.with_source_code_count} / ${statsData.total_submissions}` : '0 / 0'}
-          subtitle={`${statsData ? statsData.metadata_only_count : 0} Metadata Only`}
+          subtitle={`${statsData ? statsData.metadata_only_count : 0} ${t('dashboard.metadataOnly')}`}
           icon={CheckCircle}
           color="#10b981"
         />
       </div>
 
+      {/* Precomputed Algorithm Counts (Updated on GitHub Sync, never on question open) */}
+      {(statsData?.precomputed_algorithm_counts?.length > 0 || ghStatus) && (
+        <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#f3f4f6' }}>
+                {t('dashboard.precomputedTitle')}
+              </h2>
+              <p style={{ fontSize: '0.78rem', color: '#9ca3af' }}>
+                {t('dashboard.precomputedSubtitle', { count: statsData?.github_solutions_count ?? 0 })}
+                {statsData?.github_sync_status?.last_synced_at
+                  ? ` · ${t('dashboard.lastSynced')} ${new Date(statsData.github_sync_status.last_synced_at).toLocaleString()}`
+                  : ''}
+              </p>
+            </div>
+            {ghStatus && (
+              <button onClick={handleSyncGitHubFromDashboard} disabled={syncing} className="btn-secondary" style={{ fontSize: '0.82rem', padding: '0.45rem 0.9rem' }}>
+                <RefreshCw size={14} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                <span>{syncing ? t('dashboard.syncing') : t('dashboard.syncGitHub')}</span>
+              </button>
+            )}
+          </div>
+
+          {statsData?.precomputed_algorithm_counts?.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '0.7rem' }}>
+              {statsData.precomputed_algorithm_counts.map((algo) => (
+                <div
+                  key={algo.algorithm}
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.7)',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    borderRadius: '8px',
+                    padding: '0.7rem 0.9rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: '#9ca3af', fontWeight: '600' }}>{algo.algorithm}</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: '800', color: '#a5b4fc', marginTop: '0.1rem' }}>
+                    {algo.unique_solutions_count}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#34d399', marginTop: '0.15rem' }}>
+                    {algo.most_used_approach || t('dashboard.analysedFallback')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p style={{ fontSize: '0.83rem', color: '#9ca3af' }}>
+              {t('dashboard.noPrecomputedHint')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* R2 Topic Mastery Chart & Summary */}
+      <TopicMasterySection compact={true} />
+
       {/* Submissions Section */}
       <div>
         <div style={styles.sectionHeader}>
-          <h3 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#f3f4f6' }}>
-            Your Submission Records
-          </h3>
+          <h2 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#f3f4f6' }}>
+            {t('dashboard.recordsTitle')}
+          </h2>
           <span style={{ fontSize: '0.85rem', color: '#9ca3af' }}>
-            Showing {submissions.length} user-scoped records
+            {t('dashboard.showingRecords', { count: submissions.length })}
           </span>
         </div>
 

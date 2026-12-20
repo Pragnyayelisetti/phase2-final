@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Activity,
   AlertCircle,
@@ -34,6 +35,7 @@ import AlgorithmApproachesSection from '../components/AlgorithmApproachesSection
 import { analyticsApi } from '../services/api';
 
 const CodingReportPage = ({ onNavigate }) => {
+  const { t } = useTranslation();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
@@ -49,11 +51,11 @@ const CodingReportPage = ({ onNavigate }) => {
       setReport(data);
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to load coding performance report.');
+      setError(typeof detail === 'string' ? detail : err.message || t('codingReport.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetchReport();
@@ -78,10 +80,10 @@ const CodingReportPage = ({ onNavigate }) => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      setDownloadMsg(`Downloaded ${filename}`);
+      setDownloadMsg(t('codingReport.downloaded', { filename }));
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to download PDF report.');
+      setError(typeof detail === 'string' ? detail : err.message || t('codingReport.pdfFailed'));
     } finally {
       setDownloading(false);
     }
@@ -91,9 +93,9 @@ const CodingReportPage = ({ onNavigate }) => {
     return (
       <div style={styles.container}>
         <div className="glass-panel" style={styles.centerBox}>
-          <RefreshCw size={30} color="#818cf8" className="spin" />
+          <RefreshCw size={30} color="#818cf8" className="spin" aria-hidden="true" />
           <p style={{ color: '#cbd5e1', marginTop: '0.9rem' }}>
-            Analyzing your coding submissions across all connected platforms...
+            {t('codingReport.loading')}
           </p>
         </div>
       </div>
@@ -207,39 +209,40 @@ const CodingReportPage = ({ onNavigate }) => {
             <BarChart3 size={24} color="#818cf8" />
           </div>
           <div>
-            <h1 style={styles.title}>My Coding Performance Report</h1>
+            <h1 style={styles.title}>{t('codingReport.title')}</h1>
             <p style={styles.subtitle}>
-              Comprehensive analytics generated strictly from {ov?.username || 'your'} actual synced submissions
-              {report?.generated_at ? ` · Updated ${report.generated_at}` : ''}.
+              {t('codingReport.subtitle')}
+              {report?.generated_at ? ` · ${report.generated_at}` : ''}
             </p>
           </div>
         </div>
 
         <div style={styles.headerActions}>
-          <button onClick={fetchReport} disabled={loading || downloading} className="btn-secondary">
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
-            <span>Refresh</span>
+          <button type="button" onClick={fetchReport} disabled={loading || downloading} className="btn-secondary">
+            <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
+            <span>{t('syncHistory.refresh')}</span>
           </button>
           <button
+            type="button"
             onClick={handleDownloadPdf}
             disabled={downloading || loading}
             className="btn-primary"
           >
-            {downloading ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
-            <span>{downloading ? 'Generating PDF...' : 'Download My Coding Report (PDF)'}</span>
+            {downloading ? <RefreshCw size={15} className="spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
+            <span>{downloading ? t('codingReport.generatingPdf') : t('codingReport.downloadPdf')}</span>
           </button>
         </div>
       </div>
 
       {downloadMsg && (
-        <div style={styles.successAlert}>
-          <CheckCircle2 size={16} />
+        <div style={styles.successAlert} role="status">
+          <CheckCircle2 size={16} aria-hidden="true" />
           <span>{downloadMsg}</span>
         </div>
       )}
       {error && (
-        <div style={styles.errorAlert}>
-          <AlertCircle size={16} />
+        <div style={styles.errorAlert} role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -247,18 +250,17 @@ const CodingReportPage = ({ onNavigate }) => {
       {/* Empty state if zero submissions */}
       {!ov?.has_data && (
         <div className="glass-panel" style={styles.emptyState}>
-          <BarChart3 size={40} color="#6366f1" />
+          <BarChart3 size={40} color="#818cf8" aria-hidden="true" />
           <h2 style={{ fontSize: '1.3rem', fontWeight: '700', color: '#f9fafb' }}>
-            No Synced Submissions Yet
+            {t('codingReport.emptyTitle')}
           </h2>
-          <p style={{ color: '#9ca3af', maxWidth: '520px', fontSize: '0.92rem' }}>
-            Connect your Codeforces, LeetCode, or CodeChef profile and sync your submissions to unlock
-            full performance charts, topic analytics, difficulty distributions, and PDF reports.
+          <p style={{ color: '#cbd5e1', maxWidth: '520px', fontSize: '0.92rem' }}>
+            {t('codingReport.emptyDesc')}
           </p>
           {onNavigate && (
-            <button onClick={() => onNavigate('dashboard')} className="btn-primary">
-              <span>Go to Dashboard to Sync</span>
-              <ArrowRight size={16} />
+            <button type="button" onClick={() => onNavigate('profiles')} className="btn-primary">
+              <span>{t('practicePlan.goToProfiles')}</span>
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -268,19 +270,19 @@ const CodingReportPage = ({ onNavigate }) => {
         <>
           {/* Section 1: Overall KPI Cards */}
           <div className="cr-kpi-grid">
-            <StatCard title="Total Submissions" value={ov.total_submissions} icon={Activity} color="#6366f1" />
-            <StatCard title="Unique Attempted" value={ov.unique_problems_attempted} icon={Target} color="#06b6d4" />
-            <StatCard title="Unique Solved" value={ov.unique_problems_solved} icon={CheckCircle2} color="#10b981" />
-            <StatCard title="Accepted Attempts" value={ov.accepted_submissions} icon={Award} color="#34d399" />
-            <StatCard title="Acceptance Rate" value={`${ov.acceptance_rate}%`} icon={Percent} color="#818cf8" />
-            <StatCard title="Wrong Answers" value={ov.wrong_answers} icon={XCircle} color="#ef4444" />
-            <StatCard title="Time Limit Exceeded" value={ov.time_limit_exceeded} icon={Clock} color="#f59e0b" />
-            <StatCard title="Runtime Errors" value={ov.runtime_errors} icon={Bug} color="#a855f7" />
-            <StatCard title="Connected Platforms" value={ov.connected_platforms_count} icon={Globe} color="#3b82f6" />
+            <StatCard title={t('codingReport.kpiTotalSubs')} value={ov.total_submissions} icon={Activity} color="#6366f1" />
+            <StatCard title={t('codingReport.kpiUniqueAttempted')} value={ov.unique_problems_attempted} icon={Target} color="#06b6d4" />
+            <StatCard title={t('codingReport.kpiUniqueSolved')} value={ov.unique_problems_solved} icon={CheckCircle2} color="#10b981" />
+            <StatCard title={t('codingReport.kpiAccepted')} value={ov.accepted_submissions} icon={Award} color="#34d399" />
+            <StatCard title={t('codingReport.kpiRate')} value={`${ov.acceptance_rate}%`} icon={Percent} color="#818cf8" />
+            <StatCard title={t('codingReport.kpiWrong')} value={ov.wrong_answers} icon={XCircle} color="#ef4444" />
+            <StatCard title={t('codingReport.kpiTle')} value={ov.time_limit_exceeded} icon={Clock} color="#f59e0b" />
+            <StatCard title={t('codingReport.kpiRte')} value={ov.runtime_errors} icon={Bug} color="#a855f7" />
+            <StatCard title={t('codingReport.kpiPlatforms')} value={ov.connected_platforms_count} icon={Globe} color="#3b82f6" />
             <StatCard
-              title="Codeforces Rating"
+              title={t('codingReport.kpiCfRating')}
               value={ov.codeforces_rating ?? 'N/A'}
-              subtitle={ov.codeforces_rank ? ov.codeforces_rank : ov.codeforces_rating_note || 'Live rating'}
+              subtitle={ov.codeforces_rank ? ov.codeforces_rank : ov.codeforces_rating_note || t('codingReport.liveRating')}
               icon={Trophy}
               color="#ec4899"
             />
@@ -289,18 +291,18 @@ const CodingReportPage = ({ onNavigate }) => {
           {/* Section 2: Platform Comparison */}
           <div className="cr-two-col">
             <div className="glass-panel" style={styles.panel}>
-              <h2 style={styles.sectionTitle}>Platform-wise Comparison</h2>
+              <h2 style={styles.sectionTitle}>{t('codingReport.platformComparison')}</h2>
               <div style={{ overflowX: 'auto' }}>
                 <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={styles.th}>Platform</th>
-                      <th style={styles.th}>Total</th>
-                      <th style={styles.th}>Attempted</th>
-                      <th style={styles.th}>Solved</th>
-                      <th style={styles.th}>Accepted</th>
-                      <th style={styles.th}>Acc %</th>
-                      <th style={styles.th}>Latest</th>
+                      <th style={styles.th}>{t('codingReport.colPlatform')}</th>
+                      <th style={styles.th}>{t('codingReport.colTotal')}</th>
+                      <th style={styles.th}>{t('codingReport.colAttempted')}</th>
+                      <th style={styles.th}>{t('codingReport.colSolved')}</th>
+                      <th style={styles.th}>{t('codingReport.colAccepted')}</th>
+                      <th style={styles.th}>{t('codingReport.colRate')}</th>
+                      <th style={styles.th}>{t('codingReport.colLatest')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -308,8 +310,8 @@ const CodingReportPage = ({ onNavigate }) => {
                       <tr key={p.platform}>
                         <td style={styles.td}>
                           <div style={{ fontWeight: '700', color: '#f3f4f6' }}>{p.display_name}</div>
-                          <div style={{ fontSize: '0.72rem', color: '#9ca3af' }}>
-                            {p.handle ? `@${p.handle}` : 'Not connected'}
+                          <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                            {p.handle ? `@${p.handle}` : t('profiles.notConnected')}
                             {p.platform_rating_value ? ` · ${p.platform_rating_value}` : ''}
                           </div>
                         </td>
@@ -320,7 +322,7 @@ const CodingReportPage = ({ onNavigate }) => {
                         </td>
                         <td style={styles.td}>{p.accepted_submissions}</td>
                         <td style={styles.td}>{p.acceptance_rate}%</td>
-                        <td style={{ ...styles.td, fontSize: '0.78rem', color: '#9ca3af' }}>
+                        <td style={{ ...styles.td, fontSize: '0.78rem', color: '#cbd5e1' }}>
                           {p.most_recent_submission_date || '—'}
                         </td>
                       </tr>
@@ -329,14 +331,14 @@ const CodingReportPage = ({ onNavigate }) => {
                 </table>
               </div>
               <p style={styles.noteLine}>
-                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
                 <span>{plats?.comparison_note}</span>
               </p>
             </div>
 
             <div className="glass-panel" style={styles.panel}>
-              <h2 style={styles.sectionTitle}>Solved Problems by Platform</h2>
-              <VerticalBarChart data={platformBarData} emptyText="No solved problems recorded yet." />
+              <h2 style={styles.sectionTitle}>{t('codingReport.solvedByPlatform')}</h2>
+              <VerticalBarChart data={platformBarData} emptyText={t('charts.noData')} />
             </div>
           </div>
 
@@ -344,48 +346,48 @@ const CodingReportPage = ({ onNavigate }) => {
           <div className="cr-two-col">
             <div className="glass-panel" style={styles.panel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <h2 style={styles.sectionTitle}>Solved Problems by Algorithm / Topic</h2>
+                <h2 style={styles.sectionTitle}>{t('codingReport.solvedByTopic')}</h2>
                 <span style={styles.metaBadge}>
-                  <Layers size={12} /> {topics?.classified_solved_count ?? 0} classified · {topics?.unclassified_solved ?? 0} unclassified
+                  <Layers size={12} aria-hidden="true" /> {topics?.classified_solved_count ?? 0} / {topics?.unclassified_solved ?? 0}
                 </span>
               </div>
               <HorizontalBarChart
                 data={topicBarData}
-                emptyText="No topic tags available from synced metadata yet."
+                emptyText={t('charts.noTopicData')}
               />
               <p style={styles.noteLine}>
-                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
                 <span>{topics?.overlap_note}</span>
               </p>
             </div>
 
             <div className="glass-panel" style={styles.panel}>
-              <h2 style={styles.sectionTitle}>Topic Breakdown Table</h2>
+              <h2 style={styles.sectionTitle}>{t('codingReport.topicTable')}</h2>
               <div style={{ maxHeight: '380px', overflowY: 'auto', overflowX: 'auto' }}>
                 <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={styles.th}>Topic</th>
-                      <th style={styles.th}>Solved</th>
-                      <th style={styles.th}>Attempted</th>
-                      <th style={styles.th}>Failed</th>
-                      <th style={styles.th}>Acc %</th>
+                      <th style={styles.th}>{t('codingReport.colTopic')}</th>
+                      <th style={styles.th}>{t('codingReport.colSolved')}</th>
+                      <th style={styles.th}>{t('codingReport.colAttempted')}</th>
+                      <th style={styles.th}>{t('codingReport.colFailed')}</th>
+                      <th style={styles.th}>{t('codingReport.colRate')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(topics?.topics || []).map((t) => (
-                      <tr key={t.topic}>
-                        <td style={{ ...styles.td, fontWeight: t.topic === 'Unclassified' ? '500' : '600', color: t.topic === 'Unclassified' ? '#9ca3af' : '#f3f4f6' }}>
-                          {t.topic}
+                    {(topics?.topics || []).map((tp) => (
+                      <tr key={tp.topic}>
+                        <td style={{ ...styles.td, fontWeight: tp.topic === 'Unclassified' ? '500' : '600', color: tp.topic === 'Unclassified' ? '#cbd5e1' : '#f3f4f6' }}>
+                          {tp.topic}
                         </td>
                         <td style={{ ...styles.td, color: '#34d399', fontWeight: '700' }}>
-                          {t.unique_problems_solved}
+                          {tp.unique_problems_solved}
                         </td>
-                        <td style={styles.td}>{t.unique_problems_attempted}</td>
-                        <td style={{ ...styles.td, color: t.failed_submissions > 0 ? '#fca5a5' : '#9ca3af' }}>
-                          {t.failed_submissions}
+                        <td style={styles.td}>{tp.unique_problems_attempted}</td>
+                        <td style={{ ...styles.td, color: tp.failed_submissions > 0 ? '#fca5a5' : '#cbd5e1' }}>
+                          {tp.failed_submissions}
                         </td>
-                        <td style={styles.td}>{t.acceptance_rate}%</td>
+                        <td style={styles.td}>{tp.acceptance_rate}%</td>
                       </tr>
                     ))}
                   </tbody>
@@ -398,36 +400,36 @@ const CodingReportPage = ({ onNavigate }) => {
           <div className="cr-two-col">
             <div className="glass-panel" style={styles.panel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <h2 style={styles.sectionTitle}>Codeforces Difficulty Distribution</h2>
+                <h2 style={styles.sectionTitle}>{t('codingReport.cfDifficulty')}</h2>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span style={styles.metaBadge}>
-                    Highest: {diff?.codeforces_highest_rating_solved ?? 'N/A'}
+                    {t('codingReport.highest')}: {diff?.codeforces_highest_rating_solved ?? 'N/A'}
                   </span>
                   <span style={styles.metaBadge}>
-                    Avg Solved: {diff?.codeforces_average_rating_solved ?? 'N/A'}
+                    {t('codingReport.avgSolved')}: {diff?.codeforces_average_rating_solved ?? 'N/A'}
                   </span>
                 </div>
               </div>
               <VerticalBarChart
                 data={diffBarData}
                 color="#8b5cf6"
-                emptyText="No rated Codeforces solved problems found."
+                emptyText={t('codingReport.noRatedCf')}
               />
               <p style={styles.noteLine}>
-                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <Info size={13} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
                 <span>{diff?.rating_separation_note}</span>
               </p>
             </div>
 
             <div className="glass-panel" style={styles.panel}>
-              <h2 style={styles.sectionTitle}>Difficulty Summary by Platform</h2>
+              <h2 style={styles.sectionTitle}>{t('codingReport.difficultyByPlatform')}</h2>
               <div style={{ overflowX: 'auto' }}>
                 <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={styles.th}>CF Rating Band</th>
-                      <th style={styles.th}>Unique Solved</th>
-                      <th style={styles.th}>Unique Attempted</th>
+                      <th style={styles.th}>{t('codingReport.colBand')}</th>
+                      <th style={styles.th}>{t('codingReport.colUniqueSolved')}</th>
+                      <th style={styles.th}>{t('codingReport.colUniqueAttempted')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -456,12 +458,12 @@ const CodingReportPage = ({ onNavigate }) => {
           {/* Section 5: Verdict Distribution & Activity Trends */}
           <div className="cr-two-col">
             <div className="glass-panel" style={styles.panel}>
-              <h2 style={styles.sectionTitle}>Submission Verdict Distribution</h2>
+              <h2 style={styles.sectionTitle}>{t('codingReport.verdictDistribution')}</h2>
               <DonutChart data={verdictDonutData} />
               <div style={styles.accCompareBar}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#cbd5e1', marginBottom: '0.3rem' }}>
-                  <span>Accepted: {act?.accepted_vs_non_accepted?.accepted ?? 0} ({act?.accepted_vs_non_accepted?.accepted_percentage ?? 0}%)</span>
-                  <span>Non-Accepted: {act?.accepted_vs_non_accepted?.non_accepted ?? 0} ({act?.accepted_vs_non_accepted?.non_accepted_percentage ?? 0}%)</span>
+                  <span>{t('codingReport.acceptedLabel')}: {act?.accepted_vs_non_accepted?.accepted ?? 0} ({act?.accepted_vs_non_accepted?.accepted_percentage ?? 0}%)</span>
+                  <span>{t('codingReport.nonAcceptedLabel')}: {act?.accepted_vs_non_accepted?.non_accepted ?? 0} ({act?.accepted_vs_non_accepted?.non_accepted_percentage ?? 0}%)</span>
                 </div>
                 <div style={styles.progressTrack}>
                   <div
@@ -477,7 +479,7 @@ const CodingReportPage = ({ onNavigate }) => {
 
             <div className="glass-panel" style={styles.panel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <h2 style={styles.sectionTitle}>Coding Activity Trend</h2>
+                <h2 style={styles.sectionTitle}>{t('codingReport.activityTrend')}</h2>
                 <div style={{ display: 'flex', gap: '0.35rem' }}>
                   {['daily', 'weekly', 'monthly'].map((g) => (
                     <button
@@ -488,42 +490,42 @@ const CodingReportPage = ({ onNavigate }) => {
                         ...(activityGranularity === g ? styles.toggleChipActive : {}),
                       }}
                     >
-                      {g.charAt(0).toUpperCase() + g.slice(1)}
+                      {t(`codingReport.${g}`)}
                     </button>
                   ))}
                 </div>
               </div>
-              <TrendLineChart data={activitySeries} emptyText="No timestamped activity available for this view." />
+              <TrendLineChart data={activitySeries} emptyText={t('codingReport.noActivityView')} />
             </div>
           </div>
 
           {/* Activity Highlights */}
           <div className="cr-activity-kpis">
             <StatCard
-              title="Current Streak"
+              title={t('codingReport.currentStreak')}
               value={`${act?.current_streak ?? 0}d`}
-              subtitle={act?.current_plan_streak != null ? `Practice Plan: ${act.current_plan_streak}d` : 'Based on submission dates'}
+              subtitle={act?.current_plan_streak != null ? t('codingReport.practicePlanStreak', { days: act.current_plan_streak }) : t('codingReport.basedOnDates')}
               icon={Flame}
               color="#ec4899"
             />
             <StatCard
-              title="Longest Streak"
+              title={t('codingReport.longestStreak')}
               value={`${act?.longest_streak ?? 0}d`}
-              subtitle={`${act?.active_days_count ?? 0} active coding days`}
+              subtitle={t('codingReport.activeDays', { count: act?.active_days_count ?? 0 })}
               icon={TrendingUp}
               color="#10b981"
             />
             <StatCard
-              title="Most Active Day"
-              value={act?.most_active_day ? `${act.most_active_day.count} subs` : 'N/A'}
-              subtitle={act?.most_active_day ? `${act.most_active_day.date} (${act.most_active_day.weekday})` : 'No dated submissions'}
+              title={t('codingReport.mostActiveDay')}
+              value={act?.most_active_day ? t('codingReport.subsShort', { count: act.most_active_day.count }) : 'N/A'}
+              subtitle={act?.most_active_day ? `${act.most_active_day.date} (${act.most_active_day.weekday})` : t('codingReport.noDatedSubs')}
               icon={Activity}
               color="#06b6d4"
             />
             <StatCard
-              title="Most Active Weekday"
+              title={t('codingReport.mostActiveWeekday')}
               value={act?.most_active_weekday?.weekday || 'N/A'}
-              subtitle={act?.most_active_weekday ? `${act.most_active_weekday.count} total submissions` : 'No data'}
+              subtitle={act?.most_active_weekday ? t('codingReport.totalSubsShort', { count: act.most_active_weekday.count }) : t('codingReport.noDataShort')}
               icon={BarChart3}
               color="#f59e0b"
             />
@@ -533,44 +535,44 @@ const CodingReportPage = ({ onNavigate }) => {
           <div className="cr-two-col">
             <div className="glass-panel" style={{ ...styles.panel, borderColor: 'rgba(16,185,129,0.28)' }}>
               <h2 style={{ ...styles.sectionTitle, color: '#34d399', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Award size={18} /> Strongest Topics
+                <Award size={18} aria-hidden="true" /> {t('codingReport.strongestTopics')}
               </h2>
               {(topics?.strongest_topics || []).length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                  {topics.strongest_topics.map((t) => (
-                    <div key={t.topic} style={styles.topicBadgeRow}>
-                      <span style={{ fontWeight: '700', color: '#f3f4f6' }}>{t.topic}</span>
+                  {topics.strongest_topics.map((tp) => (
+                    <div key={tp.topic} style={styles.topicBadgeRow}>
+                      <span style={{ fontWeight: '700', color: '#f3f4f6' }}>{tp.topic}</span>
                       <span style={{ color: '#34d399', fontSize: '0.82rem', fontWeight: '600' }}>
-                        {t.unique_problems_solved} solved · {t.acceptance_rate}% acc
+                        {t('codingReport.solvedAcc', { count: tp.unique_problems_solved, rate: tp.acceptance_rate })}
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
                 <p style={{ color: '#9ca3af', fontSize: '0.86rem' }}>
-                  Not enough tagged solved problems yet to highlight strongest topics.
+                  {t('codingReport.noStrongest')}
                 </p>
               )}
             </div>
 
             <div className="glass-panel" style={{ ...styles.panel, borderColor: 'rgba(245,158,11,0.28)' }}>
               <h2 style={{ ...styles.sectionTitle, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <ShieldAlert size={18} /> Topics Requiring Improvement
+                <ShieldAlert size={18} aria-hidden="true" /> {t('codingReport.improvementTopics')}
               </h2>
               {(topics?.improvement_topics || []).length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                  {topics.improvement_topics.map((t) => (
-                    <div key={t.topic} style={styles.topicBadgeRow}>
-                      <span style={{ fontWeight: '700', color: '#f3f4f6' }}>{t.topic}</span>
+                  {topics.improvement_topics.map((tp) => (
+                    <div key={tp.topic} style={styles.topicBadgeRow}>
+                      <span style={{ fontWeight: '700', color: '#f3f4f6' }}>{tp.topic}</span>
                       <span style={{ color: '#fbbf24', fontSize: '0.82rem', fontWeight: '600' }}>
-                        {t.unique_problems_solved}/{t.unique_problems_attempted} solved · {t.failed_submissions} failed ({t.acceptance_rate}% acc)
+                        {t('codingReport.failedAcc', { solved: tp.unique_problems_solved, attempted: tp.unique_problems_attempted, failed: tp.failed_submissions, rate: tp.acceptance_rate })}
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
                 <p style={{ color: '#9ca3af', fontSize: '0.86rem' }}>
-                  No clear weak tagged topics detected from available evidence.
+                  {t('codingReport.noWeakest')}
                 </p>
               )}
             </div>
@@ -579,7 +581,7 @@ const CodingReportPage = ({ onNavigate }) => {
           {/* Section 7: Personalized Insights & Suggestions */}
           <div className="glass-panel" style={styles.panel}>
             <h2 style={{ ...styles.sectionTitle, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <Lightbulb size={18} color="#fbbf24" /> Personalized Performance Insights
+              <Lightbulb size={18} color="#fbbf24" aria-hidden="true" /> {t('codingReport.insightsTitle')}
             </h2>
             {ins?.insights?.length > 0 ? (
               <div className="cr-two-col">
@@ -593,14 +595,14 @@ const CodingReportPage = ({ onNavigate }) => {
               </div>
             ) : (
               <p style={{ color: '#9ca3af', fontSize: '0.86rem' }}>
-                {ins?.insufficient_data_message || 'Insufficient data to generate insights yet.'}
+                {ins?.insufficient_data_message || t('codingReport.insufficientInsights')}
               </p>
             )}
 
             {ins?.suggestions?.length > 0 && (
               <div style={styles.suggestionsBox}>
                 <div style={{ fontSize: '0.84rem', fontWeight: '700', color: '#c7d2fe', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <Sparkles size={14} /> Suggested Next Steps
+                  <Sparkles size={14} aria-hidden="true" /> {t('codingReport.suggestionsTitle')}
                 </div>
                 {ins.suggestions.map((s, idx) => (
                   <div key={idx} style={{ fontSize: '0.84rem', color: '#e2e8f0', marginBottom: '0.25rem' }}>

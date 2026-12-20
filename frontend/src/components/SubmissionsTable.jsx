@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Code, ExternalLink, ArrowUpDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Search, Filter, Code } from 'lucide-react';
 
 const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error }) => {
+  const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState('');
   const [verdictFilter, setVerdictFilter] = useState('ALL');
   const [languageFilter, setLanguageFilter] = useState('ALL');
@@ -31,17 +33,17 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
 
   if (loading) {
     return (
-      <div style={styles.stateContainer}>
-        <div style={styles.spinner} />
-        <p style={{ color: '#9ca3af', marginTop: '1rem' }}>Loading user submissions...</p>
+      <div style={styles.stateContainer} role="status">
+        <div style={styles.spinner} aria-hidden="true" />
+        <p style={{ color: '#9ca3af', marginTop: '1rem' }}>{t('submissions.loading')}</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div style={styles.stateContainer}>
-        <p style={{ color: '#f87171' }}>Error loading submissions: {error}</p>
+      <div style={styles.stateContainer} role="alert">
+        <p style={{ color: '#f87171' }}>{t('submissions.errorPrefix')}: {error}</p>
       </div>
     );
   }
@@ -51,10 +53,14 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
       {/* Search & Filter Toolbar */}
       <div style={styles.toolbar}>
         <div style={styles.searchBox}>
-          <Search size={16} color="#9ca3af" />
+          <Search size={16} color="#cbd5e1" aria-hidden="true" />
+          <label htmlFor="submissions-search-input" className="sr-only">
+            {t('submissions.searchPlaceholder')}
+          </label>
           <input
+            id="submissions-search-input"
             type="text"
-            placeholder="Search by problem name, ID, or tag..."
+            placeholder={t('submissions.searchPlaceholder')}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={styles.searchInput}
@@ -62,25 +68,27 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
         </div>
 
         <div style={styles.filterGroup}>
-          <Filter size={16} color="#9ca3af" />
+          <Filter size={16} color="#cbd5e1" aria-hidden="true" />
           <select
             value={platformFilter}
             onChange={(e) => setPlatformFilter(e.target.value)}
             style={styles.selectInput}
+            aria-label={t('submissions.allPlatforms')}
           >
-            <option value="ALL">All Platforms</option>
+            <option value="ALL">{t('submissions.allPlatforms')}</option>
             <option value="codeforces">Codeforces</option>
             <option value="leetcode">LeetCode</option>
             <option value="codechef">CodeChef</option>
+            <option value="atcoder">AtCoder</option>
           </select>
-
 
           <select
             value={verdictFilter}
             onChange={(e) => setVerdictFilter(e.target.value)}
             style={styles.selectInput}
+            aria-label={t('submissions.allVerdicts')}
           >
-            <option value="ALL">All Verdicts</option>
+            <option value="ALL">{t('submissions.allVerdicts')}</option>
             <option value="ACCEPTED">ACCEPTED</option>
             <option value="WRONG_ANSWER">WRONG ANSWER</option>
             <option value="TIME_LIMIT_EXCEEDED">TIME LIMIT EXCEEDED</option>
@@ -90,8 +98,9 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
             value={languageFilter}
             onChange={(e) => setLanguageFilter(e.target.value)}
             style={styles.selectInput}
+            aria-label={t('submissions.allLanguages')}
           >
-            <option value="ALL">All Languages</option>
+            <option value="ALL">{t('submissions.allLanguages')}</option>
             <option value="cpp">C++</option>
             <option value="python">Python</option>
             <option value="java">Java</option>
@@ -102,11 +111,11 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
       {/* Table */}
       {filteredData.length === 0 ? (
         <div style={styles.emptyState}>
-          <Code size={36} color="#4b5563" />
-          <p style={{ color: '#9ca3af', fontWeight: '500' }}>No submissions found matching your filters.</p>
+          <Code size={36} color="#64748b" aria-hidden="true" />
+          <p style={{ color: '#cbd5e1', fontWeight: '500' }}>{t('submissions.emptyTitle')}</p>
           {submissions.length === 0 && (
-            <p style={{ fontSize: '0.8rem', color: '#6b7280' }}>
-              Connect your Codeforces handle above and click <strong>Sync Submissions</strong> to import your history.
+            <p style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+              {t('submissions.emptyHint')}
             </p>
           )}
         </div>
@@ -115,13 +124,13 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
           <table style={styles.table}>
             <thead>
               <tr style={styles.thRow}>
-                <th style={styles.th}>Platform</th>
-                <th style={styles.th}>Problem Name & ID</th>
-                <th style={styles.th}>Verdict</th>
-                <th style={styles.th}>Language</th>
-                <th style={styles.th}>Difficulty</th>
-                <th style={styles.th}>Submitted Date</th>
-                <th style={styles.th}>Action</th>
+                <th style={styles.th}>{t('submissions.colPlatform')}</th>
+                <th style={styles.th}>{t('submissions.colProblem')}</th>
+                <th style={styles.th}>{t('submissions.colVerdict')}</th>
+                <th style={styles.th}>{t('submissions.colLanguage')}</th>
+                <th style={styles.th}>{t('submissions.colDifficulty')}</th>
+                <th style={styles.th}>{t('submissions.colDate')}</th>
+                <th style={styles.th}>{t('submissions.colAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -160,7 +169,7 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
                                 : '1px solid rgba(245, 158, 11, 0.3)',
                             }}
                           >
-                            {hasCode ? 'Code Attached' : 'Metadata Only'}
+                            {hasCode ? t('submissions.codeAttached') : t('submissions.metadataOnly')}
                           </span>
                         );
                       })()}
@@ -202,8 +211,8 @@ const SubmissionsTable = ({ submissions = [], onSelectSubmission, loading, error
                       className="btn-secondary"
                       style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
                     >
-                      <Code size={14} />
-                      View Code
+                      <Code size={14} aria-hidden="true" />
+                      {t('submissions.viewCode')}
                     </button>
                   </td>
                 </tr>
@@ -238,14 +247,16 @@ const styles = {
     border: '1px solid rgba(255, 255, 255, 0.08)',
     borderRadius: '8px',
     padding: '0.5rem 0.75rem',
-    flex: 1,
-    minWidth: '240px',
+    flex: '1 1 200px',
+    minWidth: 0,
+    maxWidth: '100%',
   },
   searchInput: {
     background: 'transparent',
     border: 'none',
     color: '#f9fafb',
     width: '100%',
+    minWidth: 0,
     outline: 'none',
     fontSize: '0.9rem',
     fontFamily: 'inherit',
@@ -254,6 +265,8 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: '0.5rem',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
   },
   selectInput: {
     background: '#1e293b',
@@ -264,6 +277,7 @@ const styles = {
     fontSize: '0.85rem',
     outline: 'none',
     cursor: 'pointer',
+    maxWidth: '100%',
   },
   stateContainer: {
     padding: '3rem',

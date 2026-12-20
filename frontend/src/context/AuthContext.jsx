@@ -1,37 +1,70 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authApi } from '../services/api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { authApi, setAccessToken, setAuthFailureHandler } from '../services/api';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('cp_rag_token') || '');
+  const [token, setToken] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const fetchCurrentUser = async () => {
-    if (!token) {
-      setUser(null);
-      setLoading(false);
-      return;
+  const clearClientSession = useCallback(() => {
+    setAccessToken('');
+    setToken('');
+    setUser(null);
+    try {
+      sessionStorage.clear();
+    } catch {
+      // ignore storage errors
     }
+  }, []);
+
+  useEffect(() => {
+    setAuthFailureHandler(() => {
+      clearClientSession();
+    });
+    return () => setAuthFailureHandler(null);
+  }, [clearClientSession]);
+
+  // On mount, silently restore session via HttpOnly refresh-token cookie (never from localStorage)
+  useEffect(() => {
+    let active = true;
+    const bootstrap = async () => {
+      try {
+        const data = await authApi.refresh();
+        if (active && data?.access_token) {
+          setAccessToken(data.access_token);
+          setToken(data.access_token);
+          setUser(data.user || null);
+        }
+      } catch {
+        if (active) {
+          clearClientSession();
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [clearClientSession]);
+
+  const fetchCurrentUser = useCallback(async () => {
     try {
       const userData = await authApi.getMe();
       setUser(userData);
-    } catch (err) {
-      console.error('Failed to validate user token:', err);
-      logout();
-    } finally {
-      setLoading(false);
+    } catch {
+      clearClientSession();
     }
-  };
-
-  useEffect(() => {
-    fetchCurrentUser();
-  }, [token]);
+  }, [clearClientSession]);
 
   const login = async (emailOrUsername, password) => {
     const data = await authApi.login(emailOrUsername, password);
-    localStorage.setItem('cp_rag_token', data.access_token);
+    setAccessToken(data.access_token);
     setToken(data.access_token);
     setUser(data.user);
     return data;
@@ -39,17 +72,21 @@ export const AuthProvider = ({ children }) => {
 
   const register = async (email, username, password) => {
     const data = await authApi.register(email, username, password);
-    localStorage.setItem('cp_rag_token', data.access_token);
+    setAccessToken(data.access_token);
     setToken(data.access_token);
     setUser(data.user);
     return data;
   };
 
-  const logout = () => {
-    localStorage.removeItem('cp_rag_token');
-    setToken('');
-    setUser(null);
-  };
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // Always clear local state even if backend cookie was already gone
+    } finally {
+      clearClientSession();
+    }
+  }, [clearClientSession]);
 
   return (
     <AuthContext.Provider
@@ -60,6 +97,7 @@ export const AuthProvider = ({ children }) => {
         login,
         register,
         logout,
+        clearClientSession,
         refreshUser: fetchCurrentUser,
       }}
     >

@@ -35,6 +35,7 @@ class SyncResponse(BaseModel):
     fetched_count: int
     new_synced_count: int
     message: str
+    plan_problems_completed: int = 0
 
 
 class SubmissionResponse(BaseModel):
@@ -64,7 +65,7 @@ class SubmissionResponse(BaseModel):
 
 
 class PublicProfileSearchRequest(BaseModel):
-    platform: str = Field(..., description="Platform identifier ('codeforces', 'leetcode', 'codechef')")
+    platform: str = Field(..., description="Platform identifier ('codeforces', 'leetcode', 'codechef', 'atcoder')")
     username: str = Field(..., min_length=1, description="Public username or handle to search")
 
     model_config = ConfigDict(str_strip_whitespace=True)

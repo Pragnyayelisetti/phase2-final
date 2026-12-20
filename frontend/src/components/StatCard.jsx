@@ -51,7 +51,7 @@ const styles = {
   },
   subtitle: {
     fontSize: '0.75rem',
-    color: '#6b7280',
+    color: '#9ca3af',
     marginTop: '0.4rem',
   },
 };

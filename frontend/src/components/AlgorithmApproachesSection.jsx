@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
   ChevronUp,
@@ -14,13 +15,14 @@ import {
 import { analyticsApi } from '../services/api';
 
 const CONFIDENCE_STYLE = {
-  high: { bg: 'rgba(16, 185, 129, 0.16)', color: '#34d399', border: 'rgba(16, 185, 129, 0.35)', label: 'High Confidence' },
-  medium: { bg: 'rgba(6, 182, 212, 0.16)', color: '#67e8f9', border: 'rgba(6, 182, 212, 0.35)', label: 'Medium Confidence' },
-  low: { bg: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24', border: 'rgba(245, 158, 11, 0.35)', label: 'Low Confidence' },
-  insufficient: { bg: 'rgba(100, 116, 139, 0.16)', color: '#94a3b8', border: 'rgba(100, 116, 139, 0.3)', label: 'Insufficient Code' },
+  high: { bg: 'rgba(16, 185, 129, 0.16)', color: '#34d399', border: 'rgba(16, 185, 129, 0.35)', key: 'high' },
+  medium: { bg: 'rgba(6, 182, 212, 0.16)', color: '#67e8f9', border: 'rgba(6, 182, 212, 0.35)', key: 'medium' },
+  low: { bg: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24', border: 'rgba(245, 158, 11, 0.35)', key: 'low' },
+  insufficient: { bg: 'rgba(100, 116, 139, 0.16)', color: '#94a3b8', border: 'rgba(100, 116, 139, 0.3)', key: 'insufficient' },
 };
 
 const AlgorithmApproachesSection = () => {
+  const { t } = useTranslation();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,7 +44,7 @@ const AlgorithmApproachesSection = () => {
       }
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to load algorithm approach analysis.');
+      setError(typeof detail === 'string' ? detail : err.message || t('approaches.loadFailed'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -80,36 +82,35 @@ const AlgorithmApproachesSection = () => {
             <Code2 size={20} color="#67e8f9" />
           </div>
           <div>
-            <h2 style={styles.title}>How You Solve Problems</h2>
-            <p style={styles.subtitle}>
-              My Algorithm Approach Patterns — detected strictly from your submitted source code.
-            </p>
+            <h2 style={styles.title}>{t('approaches.title')}</h2>
+            <p style={styles.subtitle}>{t('approaches.subtitle')}</p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={() => loadApproaches(true)}
           disabled={loading || refreshing}
           className="btn-secondary"
           style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem' }}
         >
-          <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
-          <span>{refreshing ? 'Refreshing...' : 'Re-analyse Code'}</span>
+          <RefreshCw size={14} className={refreshing ? 'spin' : ''} aria-hidden="true" />
+          <span>{refreshing ? t('approaches.refreshing') : t('approaches.reanalyse')}</span>
         </button>
       </div>
 
       {loading && (
-        <div style={styles.stateBox}>
-          <RefreshCw size={22} color="#818cf8" className="spin" />
+        <div style={styles.stateBox} role="status" aria-live="polite">
+          <RefreshCw size={22} color="#818cf8" className="spin" aria-hidden="true" />
           <span style={{ color: '#cbd5e1', fontSize: '0.88rem' }}>
-            Inspecting your submitted source code patterns...
+            {t('approaches.loading')}
           </span>
         </div>
       )}
 
       {error && (
-        <div style={styles.errorBox}>
-          <AlertTriangle size={16} />
+        <div style={styles.errorBox} role="alert">
+          <AlertTriangle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -120,10 +121,13 @@ const AlgorithmApproachesSection = () => {
           <div style={styles.coverageBar}>
             <div style={styles.coverageStats}>
               <span style={{ color: '#e2e8f0', fontWeight: '700', fontSize: '0.85rem' }}>
-                Source Code Analysed: {data.total_solved_with_source_code} / {data.total_unique_solved} unique solved problems
+                {t('approaches.coverageLabel', {
+                  analysed: data.total_solved_with_source_code,
+                  total: data.total_unique_solved,
+                })}
               </span>
-              <span style={{ color: '#9ca3af', fontSize: '0.78rem' }}>
-                {data.total_solved_without_source_code} solved without attached source code
+              <span style={{ color: '#cbd5e1', fontSize: '0.78rem' }}>
+                {t('approaches.withoutCode', { count: data.total_solved_without_source_code })}
               </span>
             </div>
             <div style={styles.track}>
@@ -148,14 +152,12 @@ const AlgorithmApproachesSection = () => {
           {/* Insufficient Source Code State */}
           {!data.has_source_code && (
             <div style={styles.emptyCodeBox}>
-              <AlertTriangle size={26} color="#fbbf24" />
+              <AlertTriangle size={26} color="#fbbf24" aria-hidden="true" />
               <div style={{ fontWeight: '700', color: '#f9fafb', fontSize: '1rem' }}>
-                Insufficient Source Code for Approach Analysis
+                {t('approaches.insufficientTitle')}
               </div>
-              <p style={{ color: '#9ca3af', fontSize: '0.85rem', maxWidth: '580px' }}>
-                Your submissions are currently metadata-only. We never guess approaches from problem tags alone.
-                Upload source code in <strong>My Submissions</strong>, connect a GitHub repository in{' '}
-                <strong>My Profiles</strong>, or sync with Codeforces API keys to see how you solve problems.
+              <p style={{ color: '#cbd5e1', fontSize: '0.85rem', maxWidth: '580px' }}>
+                {t('approaches.insufficientDesc')}
               </p>
             </div>
           )}
@@ -164,8 +166,8 @@ const AlgorithmApproachesSection = () => {
           {data.coding_habits?.length > 0 && (
             <div style={styles.habitsBox}>
               <div style={styles.habitsTitle}>
-                <Sparkles size={15} color="#a5b4fc" />
-                <span>Your Coding Habits</span>
+                <Sparkles size={15} color="#a5b4fc" aria-hidden="true" />
+                <span>{t('approaches.habitsTitle')}</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                 {data.coding_habits.map((h, i) => (
@@ -205,12 +207,12 @@ const AlgorithmApproachesSection = () => {
                               borderColor: conf.border,
                             }}
                           >
-                            {conf.label}
+                            {t(`approaches.confidence.${conf.key}`)}
                           </span>
                         </div>
                         <div style={styles.algoMeta}>
-                          {algo.analysed_problems_count} analysed · {algo.total_unique_solved} total solved
-                          {algo.missing_code_count > 0 ? ` · ${algo.missing_code_count} missing code` : ''}
+                          {t('approaches.analysedCount', { count: algo.analysed_problems_count })} · {t('approaches.totalSolvedShort', { count: algo.total_unique_solved })}
+                          {algo.missing_code_count > 0 ? ` · ${t('approaches.missingCodeShort', { count: algo.missing_code_count })}` : ''}
                         </div>
                       </div>
 
@@ -219,14 +221,14 @@ const AlgorithmApproachesSection = () => {
                         style={styles.expandBtn}
                         aria-expanded={isOpen}
                       >
-                        <span>{isOpen ? 'Hide' : 'Details'}</span>
-                        {isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        <span>{isOpen ? t('approaches.hide') : t('approaches.details')}</span>
+                        {isOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
                       </button>
                     </div>
 
                     <div style={styles.topApproachBox}>
                       <div style={{ fontSize: '0.7rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700' }}>
-                        Most Frequently Detected Approach
+                        {t('approaches.mostUsed')}
                       </div>
                       <div style={styles.topApproachName}>
                         {algo.most_used_approach}
@@ -244,7 +246,7 @@ const AlgorithmApproachesSection = () => {
                           <div style={styles.distLabel} title={ap.approach}>
                             {ap.approach}
                             {ap.confidence === 'inferred' && (
-                              <span style={styles.inferredTag}>inferred</span>
+                              <span style={styles.inferredTag}>{t('approaches.inferred')}</span>
                             )}
                           </div>
                           <div style={{ ...styles.track, height: '9px' }}>
@@ -271,7 +273,7 @@ const AlgorithmApproachesSection = () => {
                       <div style={styles.detailsPane}>
                         {algo.typical_pattern_steps?.length > 0 && (
                           <div>
-                            <div style={styles.subHeading}>Typical Pattern Applied</div>
+                            <div style={styles.subHeading}>{t('approaches.typicalPattern')}</div>
                             <ol style={styles.stepsList}>
                               {algo.typical_pattern_steps.map((st, idx) => (
                                 <li key={idx}>{st}</li>
@@ -282,7 +284,7 @@ const AlgorithmApproachesSection = () => {
 
                         {algo.example_submissions?.length > 0 && (
                           <div>
-                            <div style={styles.subHeading}>Example Submissions</div>
+                            <div style={styles.subHeading}>{t('approaches.examplesTitle')}</div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                               {algo.example_submissions.map((ex, idx) => (
                                 <div key={`${ex.submission_id}-${idx}`} style={styles.exampleRow}>
@@ -293,7 +295,7 @@ const AlgorithmApproachesSection = () => {
                                     style={styles.exampleLink}
                                   >
                                     {ex.problem_title} ({ex.problem_id})
-                                    <ExternalLink size={12} style={{ marginLeft: '0.3rem', verticalAlign: 'middle' }} />
+                                    <ExternalLink size={12} style={{ marginLeft: '0.3rem', verticalAlign: 'middle' }} aria-hidden="true" />
                                   </a>
                                   <span style={styles.exampleMeta}>
                                     {ex.platform} · {ex.language} · {ex.confidence}
@@ -304,8 +306,8 @@ const AlgorithmApproachesSection = () => {
                           </div>
                         )}
 
-                        <div style={styles.suggestionBox}>
-                          <Lightbulb size={14} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                        <div style={styles.suggestionBox} title={t('approaches.suggestionsTitle')}>
+                          <Lightbulb size={14} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
                           <span>{algo.suggestion}</span>
                         </div>
                       </div>
@@ -321,21 +323,21 @@ const AlgorithmApproachesSection = () => {
             <div style={styles.insuffPanel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <span style={{ fontSize: '0.84rem', fontWeight: '700', color: '#cbd5e1' }}>
-                  Algorithms Lacking Source Code ({insufficientAlgos.length})
+                  {t('approaches.insufficientAlgosTitle')} ({insufficientAlgos.length})
                 </span>
                 {insufficientAlgos.length > 6 && (
                   <button
                     onClick={() => setShowAllInsufficient((s) => !s)}
                     style={styles.textBtn}
                   >
-                    {showAllInsufficient ? 'Show less' : 'Show all'}
+                    {showAllInsufficient ? t('approaches.showLess') : t('approaches.showAll')}
                   </button>
                 )}
               </div>
               <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                 {(showAllInsufficient ? insufficientAlgos : insufficientAlgos.slice(0, 6)).map((a) => (
                   <span key={a.algorithm} style={styles.insuffChip}>
-                    {a.algorithm} ({a.total_unique_solved} solved · 0 with code)
+                    {a.algorithm} ({t('approaches.noCodeSolved', { count: a.total_unique_solved })})
                   </span>
                 ))}
               </div>

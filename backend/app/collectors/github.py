@@ -501,4 +501,120 @@ class GitHubCollector(BaseCollector):
         """BaseCollector compliance method."""
         return {"status": "OK", "handle": handle, "submissions": []}
 
+    def list_repository_solution_files(
+        self,
+        repo_handle: str,
+        token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Discover all eligible competitive programming solution files in a connected
+        GitHub repository using the Git Trees API (recursive=1).
+        Returns {"owner", "repo", "full_name", "branch", "files": [...]}.
+        Each file dict contains: path, filename, language, sha, size, url.
+        """
+        owner, repo = parse_github_repo_url(repo_handle)
+        headers = self._get_headers(token)
+        branch = "main"
+        tree_items: List[Dict[str, Any]] = []
+
+        with httpx.Client(timeout=max(self.timeout, 20.0)) as client:
+            meta_resp = client.get(f"{self.base_api_url}/repos/{owner}/{repo}", headers=headers)
+            if meta_resp.status_code == 404:
+                raise GitHubRepoNotFoundError(f"GitHub repository '{owner}/{repo}' not found or private.")
+            if meta_resp.status_code == 401:
+                raise GitHubAuthError("GitHub authentication failed. Please check your Personal Access Token.")
+            if meta_resp.status_code == 403:
+                msg = meta_resp.json().get("message", "") if meta_resp.headers.get("content-type", "").startswith("application/json") else ""
+                if "rate limit" in msg.lower():
+                    raise GitHubRateLimitError("GitHub API rate limit exceeded. Provide a Personal Access Token.")
+                raise GitHubAPIError(f"GitHub access forbidden: {msg or 'HTTP 403'}")
+            if meta_resp.status_code == 200:
+                branch = meta_resp.json().get("default_branch", "main")
+
+            tree_url = f"{self.base_api_url}/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
+            tree_resp = client.get(tree_url, headers=headers)
+            if tree_resp.status_code == 404:
+                raise GitHubRepoNotFoundError(f"Branch '{branch}' not found in '{owner}/{repo}'.")
+            if tree_resp.status_code == 403:
+                msg = tree_resp.json().get("message", "") if tree_resp.headers.get("content-type", "").startswith("application/json") else ""
+                if "rate limit" in msg.lower():
+                    raise GitHubRateLimitError("GitHub API rate limit exceeded. Provide a Personal Access Token.")
+                raise GitHubAPIError(f"GitHub tree access forbidden: {msg or 'HTTP 403'}")
+            if tree_resp.status_code != 200:
+                raise GitHubAPIError(f"Failed to list repository files (HTTP {tree_resp.status_code}).")
+            tree_items = tree_resp.json().get("tree", [])
+
+        files: List[Dict[str, Any]] = []
+        for item in tree_items:
+            if item.get("type") != "blob":
+                continue
+            path = item.get("path", "")
+            if not path:
+                continue
+            norm_lower = path.replace("\\", "/").lower()
+            if any(pat in norm_lower for pat in IGNORED_DIR_PATTERNS):
+                continue
+            ext = Path(path).suffix.lower()
+            if ext not in ALLOWED_EXTENSIONS:
+                continue
+            size = int(item.get("size") or 0)
+            if size > MAX_FILE_SIZE_BYTES:
+                continue
+            filename = Path(path).name
+            files.append(
+                {
+                    "path": path,
+                    "filename": filename,
+                    "language": detect_language_from_filename(filename),
+                    "sha": item.get("sha"),
+                    "size": size,
+                    "url": f"https://github.com/{owner}/{repo}/blob/{branch}/{path}",
+                }
+            )
+
+        # Keep in-memory cache warm too
+        cache_key = f"{owner.lower()}/{repo.lower()}"
+        _REPO_TREE_CACHE[cache_key] = {
+            "timestamp": time.time(),
+            "branch": branch,
+            "paths": [f["path"] for f in files],
+            "folders": [],
+        }
+
+        return {
+            "owner": owner,
+            "repo": repo,
+            "full_name": f"{owner}/{repo}",
+            "branch": branch,
+            "files": files,
+        }
+
+    def fetch_file_content(
+        self,
+        owner: str,
+        repo: str,
+        branch: str,
+        file_path: str,
+        token: Optional[str] = None,
+    ) -> str:
+        """Fetch raw UTF-8 source code text for a single repository file."""
+        raw_headers = {"User-Agent": "CP-Knowledge-Retrieval-System"}
+        if token and str(token).strip():
+            raw_headers["Authorization"] = f"Bearer {str(token).strip()}"
+
+        download_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{file_path}"
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.get(download_url, headers=raw_headers)
+            if resp.status_code == 200:
+                return resp.text
+            api_url = f"{self.base_api_url}/repos/{owner}/{repo}/contents/{file_path}"
+            api_headers = self._get_headers(token)
+            api_headers["Accept"] = "application/vnd.github.v3.raw"
+            resp2 = client.get(api_url, headers=api_headers)
+            if resp2.status_code == 200:
+                return resp2.text
+            if resp2.status_code == 403 and "rate limit" in resp2.text.lower():
+                raise GitHubRateLimitError("GitHub API rate limit exceeded while downloading file.")
+            raise GitHubAPIError(f"Failed to download '{file_path}' (HTTP {resp.status_code}/{resp2.status_code}).")
+
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Award,
   Brain,
@@ -21,6 +22,7 @@ const LEVEL_COLORS = {
 };
 
 const TopicMasterySection = ({ compact = false }) => {
+  const { t } = useTranslation();
   const [data, setData] = useState(null);
   const [selectedTag, setSelectedTag] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,32 +91,29 @@ const TopicMasterySection = ({ compact = false }) => {
             <Brain size={20} color="#a78bfa" />
           </div>
           <div>
-            <h2 style={styles.title}>Topic Mastery Model (R2)</h2>
-            <p style={styles.subtitle}>
-              Weighted 0–100 mastery score per tag across Acceptance, Attempts Efficiency, Difficulty, and Recency.
-            </p>
+            <h2 style={styles.title}>{t('topicMastery.title')}</h2>
+            <p style={styles.subtitle}>{t('topicMastery.subtitle')}</p>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => loadMastery(true)}
           disabled={loading || recomputing}
           className="btn-secondary"
           style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem' }}
         >
-          <RefreshCw size={14} className={recomputing ? 'spin' : ''} />
-          <span>{recomputing ? 'Recomputing...' : 'Recompute Scores'}</span>
+          <RefreshCw size={14} className={recomputing ? 'spin' : ''} aria-hidden="true" />
+          <span>{recomputing ? t('topicMastery.recomputing') : t('topicMastery.recompute')}</span>
         </button>
       </div>
 
       {/* Formula & Level Legend */}
       <div style={styles.formulaBox}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem', color: '#e0e7ff', fontSize: '0.8rem', fontWeight: '600' }}>
-          <Info size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <Info size={14} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
           <span>
-            Formula ({data?.formula_version || 'r2-v1.0'}):{' '}
-            <code style={styles.formulaCode}>
-              Mastery = 0.35 × Acceptance + 0.25 × Attempts Efficiency + 0.20 × Difficulty + 0.20 × Recency
-            </code>
+            {t('topicMastery.formulaLabel')} ({data?.formula_version || 'r2-v1.0'}):{' '}
+            <code style={styles.formulaCode}>{t('topicMastery.formulaText')}</code>
           </span>
         </div>
         <div style={styles.legendRow}>
@@ -128,32 +127,32 @@ const TopicMasterySection = ({ compact = false }) => {
                 borderColor: cfg.border,
               }}
             >
-              {lvl}: {lvl === 'Beginner' ? '0–39' : lvl === 'Developing' ? '40–59' : lvl === 'Good' ? '60–79' : '80–100'}
+              {t(`topicMastery.levels.${lvl}`)}: {lvl === 'Beginner' ? '0–39' : lvl === 'Developing' ? '40–59' : lvl === 'Good' ? '60–79' : '80–100'}
             </span>
           ))}
         </div>
       </div>
 
       {loading && (
-        <div style={styles.centerBox}>
-          <RefreshCw size={22} color="#818cf8" className="spin" />
-          <span style={{ color: '#cbd5e1', fontSize: '0.88rem' }}>Calculating per-tag mastery scores...</span>
+        <div style={styles.centerBox} role="status" aria-live="polite">
+          <RefreshCw size={22} color="#818cf8" className="spin" aria-hidden="true" />
+          <span style={{ color: '#cbd5e1', fontSize: '0.88rem' }}>{t('topicMastery.loading')}</span>
         </div>
       )}
 
       {error && (
-        <div style={styles.errorBox}>
-          <AlertCircle size={16} />
+        <div style={styles.errorBox} role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       {!loading && !data?.has_data && (
         <div style={styles.emptyBox}>
-          <Target size={28} color="#818cf8" />
-          <div style={{ fontWeight: '700', color: '#f9fafb' }}>No Tagged Submission History Yet</div>
-          <p style={{ color: '#9ca3af', fontSize: '0.85rem', maxWidth: '520px' }}>
-            Sync your Codeforces submissions (or tagged platform submissions) to compute real 4-factor Topic Mastery scores.
+          <Target size={28} color="#818cf8" aria-hidden="true" />
+          <div style={{ fontWeight: '700', color: '#f9fafb' }}>{t('topicMastery.emptyTitle')}</div>
+          <p style={{ color: '#cbd5e1', fontSize: '0.85rem', maxWidth: '520px' }}>
+            {t('topicMastery.emptyDesc')}
           </p>
         </div>
       )}
@@ -164,12 +163,12 @@ const TopicMasterySection = ({ compact = false }) => {
           <div className="tm-summary-grid">
             <div style={{ ...styles.summaryCard, borderColor: 'rgba(16,185,129,0.28)' }}>
               <div style={{ ...styles.summaryLabel, color: '#34d399' }}>
-                <Award size={14} /> Strongest Topics
+                <Award size={14} aria-hidden="true" /> {t('topicMastery.strongestTopics')}
               </div>
               <div style={styles.pillWrap}>
-                {(data.strongest_topics || []).slice(0, 3).map((t) => (
-                  <button key={t.tag} onClick={() => setSelectedTag(t.tag)} style={styles.miniBtn}>
-                    {t.display_name} ({t.mastery_score})
+                {(data.strongest_topics || []).slice(0, 3).map((tp) => (
+                  <button type="button" key={tp.tag} onClick={() => setSelectedTag(tp.tag)} style={styles.miniBtn}>
+                    {tp.display_name} ({tp.mastery_score})
                   </button>
                 ))}
               </div>
@@ -177,12 +176,12 @@ const TopicMasterySection = ({ compact = false }) => {
 
             <div style={{ ...styles.summaryCard, borderColor: 'rgba(239,68,68,0.28)' }}>
               <div style={{ ...styles.summaryLabel, color: '#f87171' }}>
-                <ShieldAlert size={14} /> Weakest Topics
+                <ShieldAlert size={14} aria-hidden="true" /> {t('topicMastery.weakestTopics')}
               </div>
               <div style={styles.pillWrap}>
-                {(data.weakest_topics || []).slice(0, 3).map((t) => (
-                  <button key={t.tag} onClick={() => setSelectedTag(t.tag)} style={styles.miniBtn}>
-                    {t.display_name} ({t.mastery_score})
+                {(data.weakest_topics || []).slice(0, 3).map((tp) => (
+                  <button type="button" key={tp.tag} onClick={() => setSelectedTag(tp.tag)} style={styles.miniBtn}>
+                    {tp.display_name} ({tp.mastery_score})
                   </button>
                 ))}
               </div>
@@ -190,7 +189,7 @@ const TopicMasterySection = ({ compact = false }) => {
 
             <div style={{ ...styles.summaryCard, borderColor: 'rgba(245,158,11,0.28)' }}>
               <div style={{ ...styles.summaryLabel, color: '#fbbf24' }}>
-                <TrendingUp size={14} /> Needs More Practice
+                <TrendingUp size={14} aria-hidden="true" /> {t('topicMastery.needsPractice')}
               </div>
               <div style={styles.pillWrap}>
                 {(data.needs_practice_topics || []).length > 0 ? (
@@ -200,7 +199,7 @@ const TopicMasterySection = ({ compact = false }) => {
                     </button>
                   ))
                 ) : (
-                  <span style={{ fontSize: '0.78rem', color: '#9ca3af' }}>All tracked tags are 60+!</span>
+                  <span style={{ fontSize: '0.78rem', color: '#9ca3af' }}>{t('topicMastery.allAbove60')}</span>
                 )}
               </div>
             </div>
@@ -209,15 +208,15 @@ const TopicMasterySection = ({ compact = false }) => {
           {/* Horizontal Bar Chart + Selected Tag 4-Factor Breakdown */}
           <div className="tm-layout">
             <div style={styles.barsPanel}>
-              <div style={styles.subHeading}>Mastery Score by Tag (click any tag to inspect)</div>
+              <div style={styles.subHeading}>{t('topicMastery.byTagHeading')}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: compact ? '340px' : '500px', overflowY: 'auto', paddingRight: '0.25rem' }}>
-                {visibleTopics.map((t) => {
-                  const cfg = LEVEL_COLORS[t.mastery_level] || LEVEL_COLORS.Beginner;
-                  const isSel = activeTopic?.tag === t.tag;
+                {visibleTopics.map((tItem) => {
+                  const cfg = LEVEL_COLORS[tItem.mastery_level] || LEVEL_COLORS.Beginner;
+                  const isSel = activeTopic?.tag === tItem.tag;
                   return (
                     <button
-                      key={t.tag}
-                      onClick={() => setSelectedTag(t.tag)}
+                      key={tItem.tag}
+                      onClick={() => setSelectedTag(tItem.tag)}
                       style={{
                         ...styles.barRow,
                         ...(isSel ? styles.barRowActive : {}),
@@ -225,21 +224,21 @@ const TopicMasterySection = ({ compact = false }) => {
                     >
                       <div style={styles.barMetaTop}>
                         <span style={{ color: '#f3f4f6', fontWeight: '600', fontSize: '0.84rem' }}>
-                          {t.display_name}
+                          {tItem.display_name}
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                           <span style={{ fontSize: '0.72rem', color: '#9ca3af' }}>
-                            {t.accepted_problems}/{t.unique_problems} probs · {t.confidence_level}
+                            {tItem.accepted_problems}/{tItem.unique_problems} {t('topicMastery.probsShort')} · {t(`topicMastery.confidenceLevels.${tItem.confidence_level}`, { defaultValue: tItem.confidence_level })}
                           </span>
                           <span style={{ fontWeight: '800', color: cfg.text, fontSize: '0.84rem', fontFamily: 'var(--font-code)' }}>
-                            {t.mastery_score}
+                            {tItem.mastery_score}
                           </span>
                         </div>
                       </div>
                       <div style={styles.track}>
                         <div
                           style={{
-                            width: `${Math.max(2, Math.min(100, t.mastery_score))}%`,
+                            width: `${Math.max(2, Math.min(100, tItem.mastery_score))}%`,
                             height: '100%',
                             background: cfg.bar,
                             borderRadius: '9999px',
@@ -264,11 +263,11 @@ const TopicMasterySection = ({ compact = false }) => {
                       </h3>
                       <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem', flexWrap: 'wrap' }}>
                         <span style={{ ...styles.legendPill, background: cfg.bg, color: cfg.text, borderColor: cfg.border }}>
-                          {activeTopic.mastery_level}
+                          {t(`topicMastery.levels.${activeTopic.mastery_level}`)}
                         </span>
-                        <span style={styles.metaChip}>Confidence: {activeTopic.confidence_level}</span>
+                        <span style={styles.metaChip}>{t('topicMastery.confidence')}: {t(`topicMastery.confidenceLevels.${activeTopic.confidence_level}`, { defaultValue: activeTopic.confidence_level })}</span>
                         <span style={styles.metaChip}>
-                          <Clock size={11} /> Last: {activeTopic.last_activity_date || 'N/A'}
+                          <Clock size={11} aria-hidden="true" /> {t('topicMastery.lastActivity')}: {activeTopic.last_activity_date || 'N/A'}
                         </span>
                       </div>
                     </div>
@@ -285,53 +284,55 @@ const TopicMasterySection = ({ compact = false }) => {
                   {/* 4 Factor Cards */}
                   <div className="tm-factors">
                     <div style={styles.factorCard}>
-                      <div style={styles.factorLabel}>Acceptance Performance (35%)</div>
+                      <div style={styles.factorLabel}>{t('topicMastery.factorAcceptance')} (35%)</div>
                       <div style={styles.factorVal}>{activeTopic.acceptance_score} / 100</div>
                       <div style={styles.factorNote}>
-                        {activeTopic.accepted_attempts}/{activeTopic.total_attempts} accepted · {activeTopic.accepted_problems}/{activeTopic.unique_problems} solved
+                        {activeTopic.accepted_attempts}/{activeTopic.total_attempts} AC · {activeTopic.accepted_problems}/{activeTopic.unique_problems} {t('topicMastery.acceptedProblems')}
                       </div>
                     </div>
 
                     <div style={styles.factorCard}>
-                      <div style={styles.factorLabel}>Attempts Efficiency (25%)</div>
+                      <div style={styles.factorLabel}>{t('topicMastery.factorAttempts')} (25%)</div>
                       <div style={styles.factorVal}>{activeTopic.attempts_efficiency_score} / 100</div>
                       <div style={styles.factorNote}>
-                        Avg before AC: {activeTopic.avg_attempts_before_ac ?? 'Unresolved'}
+                        {t('topicMastery.avgAttempts')}: {activeTopic.avg_attempts_before_ac ?? '—'}
                       </div>
                     </div>
 
                     <div style={styles.factorCard}>
-                      <div style={styles.factorLabel}>Difficulty Level (20%)</div>
+                      <div style={styles.factorLabel}>{t('topicMastery.factorDifficulty')} (20%)</div>
                       <div style={styles.factorVal}>
                         {activeTopic.difficulty_score} / 100
                         {!activeTopic.difficulty_available && (
-                          <span style={{ fontSize: '0.68rem', color: '#fbbf24', marginLeft: '0.35rem' }}>(fallback)</span>
+                          <span style={{ fontSize: '0.68rem', color: '#fbbf24', marginLeft: '0.35rem' }}>{t('topicMastery.fallbackBadge')}</span>
                         )}
                       </div>
-                      <div style={styles.factorNote}>{activeTopic.difficulty_note}</div>
+                      <div style={styles.factorNote}>
+                        {activeTopic.difficulty_available ? activeTopic.difficulty_note : t('topicMastery.difficultyUnavailable')}
+                      </div>
                     </div>
 
                     <div style={styles.factorCard}>
-                      <div style={styles.factorLabel}>Recency Decay (20%)</div>
+                      <div style={styles.factorLabel}>{t('topicMastery.factorRecency')} (20%)</div>
                       <div style={styles.factorVal}>{activeTopic.recency_score} / 100</div>
                       <div style={styles.factorNote}>
-                        45-day half-life from last activity ({activeTopic.last_activity_date || 'N/A'})
+                        {t('topicMastery.lastActivity')}: {activeTopic.last_activity_date || 'N/A'}
                       </div>
                     </div>
                   </div>
 
                   {activeTopic.github_only_solutions > 0 && (
                     <div style={styles.ghOnlyNote}>
-                      <GitBranch size={13} />
+                      <GitBranch size={13} aria-hidden="true" />
                       <span>
-                        {activeTopic.github_only_solutions} additional GitHub-only solution(s) recorded (shown separately; not counted as platform submissions).
+                        {activeTopic.github_only_solutions} · {t('topicMastery.githubOnlyNote')}
                       </span>
                     </div>
                   )}
 
                   {activeTopic.history?.length > 1 && (
                     <div style={styles.historyBox}>
-                      <div style={styles.subHeading}>Mastery History</div>
+                      <div style={styles.subHeading}>{t('topicMastery.historyTitle')}</div>
                       <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
                         {activeTopic.history.slice(-6).map((h) => (
                           <span key={h.date} style={styles.metaChip}>

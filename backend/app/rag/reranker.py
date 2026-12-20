@@ -40,7 +40,8 @@ def get_cross_encoder(model_name: Optional[str] = None):
         from sentence_transformers import CrossEncoder
 
         logger.info(f"[Reranker] Loading CrossEncoder model '{target}'...")
-        model = CrossEncoder(target)
+        # Bound max_length=128 for fast CPU reranking (<600ms for 40 candidates) while preserving high-signal header + snippet
+        model = CrossEncoder(target, max_length=128)
         _CACHED_CROSS_ENCODER = model
         _CACHED_MODEL_NAME = target
         _LOAD_ERROR = None
@@ -75,8 +76,8 @@ def _candidate_to_passage(item: Dict[str, Any]) -> str:
     ]
     header = " | ".join(p for p in header_parts if p)
 
-    # Keep total passage compact for ms-marco-MiniLM-L-6-v2 (512 token window)
-    snippet = doc_text[:900].strip()
+    # Keep total passage compact for ms-marco-MiniLM-L-6-v2 CPU latency
+    snippet = doc_text[:200].strip()
     return f"{header}\n{snippet}".strip() if snippet else header
 
 
@@ -115,7 +116,19 @@ def rerank_candidates(
 
     pairs = [(query, _candidate_to_passage(c)) for c in candidates]
     try:
-        scores = model.predict(pairs)
+        scores = model.predict(pairs, batch_size=32, show_progress_bar=False)
+    except TypeError:
+        # Support lightweight test stubs that accept only `predict(pairs)`
+        try:
+            scores = model.predict(pairs)
+        except Exception as exc:
+            logger.warning(f"[Reranker] Prediction failed ({exc}). Falling back to baseline order.")
+            return candidates[:top_k], {
+                "reranker_active": False,
+                "reranker_model": RERANKER_MODEL_NAME,
+                "reranker_status": f"fallback_baseline:predict_error:{exc}",
+                "candidate_pool_size": len(candidates),
+            }
     except Exception as exc:
         logger.warning(f"[Reranker] Prediction failed ({exc}). Falling back to baseline order.")
         return candidates[:top_k], {

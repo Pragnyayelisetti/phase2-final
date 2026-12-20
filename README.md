@@ -748,3 +748,117 @@ Repository: https://github.com/Pragnyayelisetti/CompetitiveProgrammingUsingRAG
 *Built in 48 hours for **AI For Bharat** — so every student, in their own language, can learn from their own history.*
 
 </div>
+
+
+---
+
+## 11. R5: Telugu & Hindi Coaching, Mobile-Friendly & Accessible UI
+
+- **UI Localization (`react-i18next`)**: Full English (`en`), Telugu (`te`), and Hindi (`hi`) interface translation resources live in `frontend/src/locales/{en,te,hi}/translation.json` with English fallback and persistence in `localStorage` (`coderecall_ui_language`). Switch languages instantly from the sidebar selector, mobile top bar, or authentication screen.
+- **Independent AI Chat Answer Language**: Knowledge Chat includes an independent **Chat Answer Language** selector (`en`, `te`, `hi`) saved in `localStorage` (`coderecall_chat_language`). `POST /api/rag/query` accepts an optional `language` field (`"en" | "te" | "hi"`, default `"en"`). Problem names, tags, code snippets, variable/function names, platform names, and citations remain unchanged in English/original language while coaching explanations are generated in the selected language (including Mock mode).
+- **Mobile-Responsive Layout**: Sidebar collapses into a keyboard-accessible mobile drawer (`Escape` closes, backdrop closes) on viewports `<= 900px`, with safe wrapping, internal table scrolling, and responsive grids verified across `360px`, `375px`, `390px`, `768px`, `1024px`, and desktop widths.
+- **Accessibility & Guided Tour**: Added semantic landmarks (`<main>`, `<nav>`, `<header>`), skip link, visible `:focus-visible` outlines, accessible labels, reduced-motion support, `aria-live` chat log, and an accessible 6-step onboarding tour (`frontend/src/components/GuidedTour.jsx`) covering Dashboard, Profiles, Submissions, Practice Plan, Topic Mastery, and AI Chat. Tour completion persists in `coderecall_tour_completed` and can be replayed anytime from **Account Settings**.
+- **New Frontend Dependencies**: `i18next`, `react-i18next`, `react-joyride`.
+- **Verification**: Run `node frontend/tests/verify_r5_i18n.mjs`, `$env:HF_HUB_OFFLINE="1"; .\.venv\Scripts\python.exe -m pytest backend\tests -v`, and `npm --prefix frontend run build`. Lighthouse and responsive reports are saved under `reports/r5/`.
+
+---
+
+## 12. NFR Phase — Performance, Test Coverage, E2E Testing & Public Deployment
+
+This section documents the verified Non-Functional Requirements (NFR) artifacts, commands, and honest results added on top of Phase 1 and R1–R5.
+
+### 12.1 Architecture & Prerequisites
+- **Backend:** FastAPI, SQLAlchemy, SQLite (or Postgres via `DATABASE_URL`), ChromaDB, Sentence Transformers (`all-MiniLM-L6-v2`), CrossEncoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`), APScheduler, SlowAPI, JWT access + refresh-token rotation.
+- **Frontend:** React 19, Vite, Axios, `react-i18next` (`en`/`te`/`hi`), `react-joyride`, Recharts.
+- **Local Prerequisites:** Python `3.10+` (verified on `3.13.5`), Node.js `20+`, optional Docker Desktop / Compose v2.
+
+### 12.2 Environment Configuration
+Copy `.env.example` to `backend/.env` and replace placeholder secrets (`SECRET_KEY`, `LLM_API_KEY`). Never commit `.env` files or real user databases.
+Key production variables:
+- `APP_ENV=production`
+- `SECRET_KEY` (strong random string, `>= 32` characters)
+- `FRONTEND_ORIGINS` (explicit comma-separated HTTPS origin; wildcards rejected in production)
+- `DATABASE_URL` (`sqlite:////app/backend/data/app.db` or managed PostgreSQL URL)
+- `LLM_PROVIDER` (`gemini` | `openai` | `groq` | `mock`), `LLM_MODEL`, `LLM_API_KEY`
+- `REFRESH_COOKIE_SECURE=true`, `REFRESH_COOKIE_SAMESITE=none` (for cross-domain HTTPS frontend/backend)
+- `RERANKER_CANDIDATE_POOL=40` (required for R2 `Recall@10 >= 0.80`)
+
+### 12.3 One-Command Local Setup (Docker Compose)
+```bash
+cp .env.example .env
+docker compose up --build
+```
+- `docker-compose.yml` starts `backend` (`http://localhost:8000`, healthcheck `GET /health`) and `frontend` (Nginx SPA at `http://localhost:5173`, healthcheck `GET /healthz`).
+- Persistent volumes: `coderecall_data` (SQLite DB + user files + ChromaDB) and `coderecall_hf_cache` (cached embedding/reranker weights).
+- Files added: `Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `docker-compose.yml`, `.dockerignore`.
+- **Verification note:** Compose/Blueprint configs were syntax-validated locally; `docker` CLI was not installed on the build host, so `docker compose up --build` must be run on a machine with Docker Engine installed.
+
+### 12.4 Manual Local Setup
+```bash
+# Backend (from repo root)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --port 8000
+
+# Frontend (new terminal)
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+### 12.5 Test, Coverage, E2E & Benchmark Commands
+```bash
+# Full backend test suite
+python -m pytest backend/tests -v
+
+# Backend test coverage (target >= 70%)
+python -m pytest backend/tests --cov=backend/app --cov-report=term-missing --cov-report=html:reports/nfr/coverage_html --cov-report=json:reports/nfr/coverage.json
+
+# R2 RAG Retrieval & Citation Evaluation (gold set, 32 real questions)
+python backend/evaluation/evaluate_rag.py
+
+# Performance Benchmark (2,000 deterministic synthetic submissions, isolated temp DB & ChromaDB)
+python backend/benchmarks/benchmark_performance.py
+
+# Playwright End-to-End Tests
+npx --prefix frontend playwright install chromium
+npm --prefix frontend run test:e2e
+
+# Frontend build & lint
+npm --prefix frontend run build
+npx --prefix frontend oxlint frontend/src
+```
+
+### 12.6 Actual Measured Results (`RERANKER_CANDIDATE_POOL=40`)
+
+**Hardware & Dataset:** Windows 11, 12 logical CPU cores, `7.65 GB` RAM, Python `3.13.5`, CPU-only PyTorch. Benchmark uses a deterministic **synthetic** 2,000-submission dataset (`seed=42`) in an isolated temp SQLite DB + ChromaDB (`db_seed=0.22s`, `embed=183.77s`, `upsert=4.93s` excluded from query latency).
+
+| Check | Target | Measured Result | Status | Report |
+|---|---:|---:|:---:|---|
+| Semantic Search (2,000 submissions, 50 reqs, 5 warmup) | `p95 < 300 ms` | `p50=83.01 ms`, **`p95=156.65 ms`**, `p99=177.96 ms` (`0%` err) | **PASS** | `reports/nfr/performance_results.md` |
+| Mock-mode RAG Chat (20 reqs, 3 warmup, `pool=40` + CrossEncoder + citations) | `p95 < 1500 ms` | `p50=2461.57 ms`, **`p95=3016.51 ms`**, `p99=3209.13 ms` (`0%` err) | **FAIL** *(CPU-bound; 3.4× faster than `10,150.6 ms` baseline)* | `reports/nfr/performance_results.md` |
+| Real-LLM RAG Chat (`gemini/gemini-3.5-flash-lite`, 5 reqs) | `p95 < 6000 ms` | `p50=4995.86 ms`, **`p95=5302.84 ms`**, `p99=5363.31 ms` (`0%` err) | **PASS** | `reports/nfr/performance_results.md` |
+| R2 RAG `Recall@10` (32 real gold questions, `pool=40`) | `>= 0.80` | **`0.8125`** (vs `0.5312` baseline, **`+52.96%`**) | **PASS** | `backend/evaluation/evaluation_results.json` |
+| R2 Citation Verification Pass Rate | `100%` | **`32/32 (100.00%)`** | **PASS** | `backend/evaluation/evaluation_results.json` |
+| Backend Test Coverage | `>= 70%` | **`80.22%`** (`6,095 / 7,598`, `142 passed`) | **PASS** | `reports/nfr/coverage_html/index.html` |
+| Playwright E2E Suite (3 isolated Chromium journeys) | `3/3` pass | **`3/3 passed (31.9s)`** | **PASS** | `reports/nfr/e2e/html-report/index.html` |
+| Frontend Build (`vite build`) & Lint (`oxlint`) | Exit `0`, `0` errors | Build OK; `0` errors, `30` warnings | **PASS** | — |
+| Authenticated Mobile Lighthouse Accessibility (Dashboard / Chat) | `>= 90` | **`100 / 100`** | **PASS** | `reports/r5/` |
+
+> **Why `mock_rag_chat` remains at `p95=3016.51 ms` on CPU:** Reducing `RERANKER_CANDIDATE_POOL` from `40` to `20` lowered mock-chat latency to `1751.86 ms` but caused R2 `Recall@10` to drop from `0.8125` to `0.5938`. We preserved `RERANKER_CANDIDATE_POOL=40` so retrieval quality and citation integrity are never compromised.
+
+### 12.7 Public Deployment Preparation (Render + Vercel)
+Deployment configuration files are ready in the repository (no secrets embedded):
+- **Backend (`render.yaml`):** Render Docker Web Service (`Dockerfile`), `healthCheckPath: /health`, production JWT/cookie/CORS env vars.
+- **Frontend (`vercel.json`):** Vercel Vite SPA (`frontend/dist`), security headers, SPA fallback rewrite.
+- **Important Free-Tier Limitation:** Render's free tier uses an **ephemeral filesystem**, so SQLite and local ChromaDB files reset on spin-down or redeploy. For durable production persistence, attach a Render Persistent Disk (Starter plan+) or use managed PostgreSQL (`DATABASE_URL`) and external vector storage.
+- **Manual Steps Required to Publish:**
+  1. Push this repository to GitHub.
+  2. In Render, create a new Blueprint pointing to `render.yaml`, and set `FRONTEND_ORIGINS` (your Vercel URL) and `LLM_API_KEY`.
+  3. In Vercel, import the repository (`vercel.json` preconfigured), set `VITE_API_URL` to your deployed Render HTTPS URL, and deploy.
+  4. Verify `GET https://<backend>/health`, login/refresh cookie flow, and chat end-to-end before publishing the live URL.
+- **Public URL:** Not yet deployed (requires hosting account credentials).
+
+### 12.8 Known Limitations
+- **CPU-only CrossEncoder latency:** Scoring 40 candidate passages on CPU keeps mock-mode RAG chat above the `1.5s` p95 target (`3.02s` on this laptop); GPU/ONNX runtime or smaller reranker host hardware would bring it under `1.5s`.
+- **Docker execution:** `docker` CLI was unavailable on the local Windows machine; `Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml` are validated structurally but not runtime-tested with Docker Engine here.
+- **Ephemeral free-tier storage:** SQLite/ChromaDB do not persist across redeploys on Render free tier without a persistent disk or external database/vector store.
+- **Frontend lint warnings:** `oxlint` reports `0` errors and `30` non-blocking warnings (primarily `react(set-state-in-effect)` and unused imports/vars).
+- **Playwright local backend requirement:** E2E specs run against isolated backend/frontend instances and disposable test accounts (never touching real user data).

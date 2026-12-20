@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -42,6 +43,7 @@ const formatDateShort = (isoDate) => {
 };
 
 const PracticePlanPage = ({ onNavigate }) => {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -68,11 +70,11 @@ const PracticePlanPage = ({ onNavigate }) => {
       }
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to load practice plan.');
+      setError(typeof detail === 'string' ? detail : err.message || t('practicePlan.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadPlan(false);
@@ -87,14 +89,17 @@ const PracticePlanPage = ({ onNavigate }) => {
       setPlan(newPlan);
       setSelectedDay(newPlan.current_day || 1);
       setMessage(
-        `Generated your 14-day personalized practice plan with ${newPlan.total_problems} real unsolved problems (${newPlan.weak_topic_match_pct}% matching your weak topics)!`
+        t('practicePlan.generateSuccess', {
+          total: newPlan.total_problems,
+          pct: newPlan.weak_topic_match_pct,
+        })
       );
       // Refresh eligibility snapshot silently
       const elig = await practicePlanApi.getEligibility();
       setEligibility(elig);
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to generate practice plan.');
+      setError(typeof detail === 'string' ? detail : err.message || t('practicePlan.generateFailed'));
     } finally {
       setGenerating(false);
     }
@@ -107,15 +112,15 @@ const PracticePlanPage = ({ onNavigate }) => {
     try {
       if (eligibility?.codeforces_connected) {
         const syncRes = await platformApi.syncCodeforces();
-        setMessage(syncRes.message || 'Synced Codeforces submissions and updated progress.');
+        setMessage(syncRes.message || t('practicePlan.syncedUpdated'));
       } else {
         const refreshRes = await practicePlanApi.refreshProgress();
-        setMessage(refreshRes.message || 'Checked synced submissions for completed problems.');
+        setMessage(refreshRes.message || t('practicePlan.checkedProgress'));
       }
       await loadPlan(true);
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : err.message || 'Failed to refresh progress.');
+      setError(typeof detail === 'string' ? detail : err.message || t('practicePlan.refreshFailed'));
     } finally {
       setSyncing(false);
     }
@@ -130,9 +135,9 @@ const PracticePlanPage = ({ onNavigate }) => {
     return (
       <div style={styles.container}>
         <div className="glass-panel" style={styles.centerBox}>
-          <RefreshCw size={28} color="#818cf8" className="spin" />
+          <RefreshCw size={28} color="#818cf8" className="spin" aria-hidden="true" />
           <p style={{ color: '#cbd5e1', marginTop: '0.85rem', fontSize: '0.95rem' }}>
-            Loading your personalized 14-day practice plan...
+            {t('practicePlan.loading')}
           </p>
         </div>
       </div>
@@ -177,10 +182,8 @@ const PracticePlanPage = ({ onNavigate }) => {
             <CalendarCheck size={24} color="#34d399" />
           </div>
           <div>
-            <h1 style={styles.title}>My Practice Plan</h1>
-            <p style={styles.subtitle}>
-              14-day adaptive roadmap built from real unsolved Codeforces problems tailored to your weakest topics.
-            </p>
+            <h1 style={styles.title}>{t('practicePlan.title')}</h1>
+            <p style={styles.subtitle}>{t('practicePlan.subtitle')}</p>
           </div>
         </div>
 
@@ -191,32 +194,34 @@ const PracticePlanPage = ({ onNavigate }) => {
               onChange={(e) => setProblemsPerDay(Number(e.target.value))}
               className="input-field"
               style={styles.perDaySelect}
-              aria-label="Problems per day"
+              aria-label={t('practicePlan.problemsPerDay')}
               disabled={generating}
             >
-              <option value={3}>3 problems / day (42 total)</option>
-              <option value={4}>4 problems / day (56 total)</option>
-              <option value={5}>5 problems / day (70 total)</option>
+              <option value={3}>{t('practicePlan.perDayOption', { count: 3 })} (42)</option>
+              <option value={4}>{t('practicePlan.perDayOption', { count: 4 })} (56)</option>
+              <option value={5}>{t('practicePlan.perDayOption', { count: 5 })} (70)</option>
             </select>
 
             {plan && (
               <button
+                type="button"
                 onClick={handleSyncAndRefresh}
                 disabled={syncing || generating}
                 className="btn-secondary"
               >
-                <RefreshCw size={15} className={syncing ? 'spin' : ''} />
-                <span>{syncing ? 'Checking...' : eligibility?.codeforces_connected ? 'Sync & Check Progress' : 'Check Progress'}</span>
+                <RefreshCw size={15} className={syncing ? 'spin' : ''} aria-hidden="true" />
+                <span>{syncing ? t('practicePlan.syncing') : t('practicePlan.syncCheckBtn')}</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={handleGenerate}
               disabled={generating || syncing}
               className="btn-primary"
             >
-              {generating ? <RefreshCw size={15} className="spin" /> : <Sparkles size={15} />}
-              <span>{generating ? 'Generating...' : plan ? 'Regenerate Plan' : 'Generate 14-Day Plan'}</span>
+              {generating ? <RefreshCw size={15} className="spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+              <span>{generating ? t('practicePlan.generating') : plan ? t('practicePlan.regenerateBtn') : t('practicePlan.generateBtn')}</span>
             </button>
           </div>
         )}
@@ -224,14 +229,14 @@ const PracticePlanPage = ({ onNavigate }) => {
 
       {/* Feedback Alerts */}
       {message && (
-        <div style={styles.successAlert}>
-          <CheckCircle2 size={16} />
+        <div style={styles.successAlert} role="status">
+          <CheckCircle2 size={16} aria-hidden="true" />
           <span>{message}</span>
         </div>
       )}
       {error && (
-        <div style={styles.errorAlert}>
-          <AlertCircle size={16} />
+        <div style={styles.errorAlert} role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -239,21 +244,20 @@ const PracticePlanPage = ({ onNavigate }) => {
       {/* Eligibility Gate (< 50 synced submissions) */}
       {!eligibility?.eligible && (
         <div className="glass-panel" style={styles.lockedCard}>
-          <div style={styles.lockIconCircle}>
+          <div style={styles.lockIconCircle} aria-hidden="true">
             <Lock size={30} color="#fbbf24" />
           </div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: '700', color: '#f9fafb' }}>
-            Sync More Submissions to Unlock Your Practice Plan
+            {t('practicePlan.eligibilityLocked')}
           </h2>
-          <p style={{ color: '#9ca3af', maxWidth: '580px', fontSize: '0.92rem' }}>
-            {eligibility?.message ||
-              `You need at least ${minRequired} synced submissions to identify your weak topics accurately and build a personalized 14-day plan.`}
+          <p style={{ color: '#cbd5e1', maxWidth: '580px', fontSize: '0.92rem' }}>
+            {eligibility?.message || t('practicePlan.eligibilityLocked')}
           </p>
 
           <div style={styles.eligProgressWrap}>
             <div style={styles.eligProgressMeta}>
               <span style={{ color: '#e5e7eb', fontWeight: '600' }}>
-                Synced Submissions: {totalSynced} / {minRequired}
+                {t('practicePlan.eligibilityProgress', { current: totalSynced, required: minRequired })}
               </span>
               <span style={{ color: '#fbbf24', fontWeight: '700' }}>{eligPercent}%</span>
             </div>
@@ -269,9 +273,9 @@ const PracticePlanPage = ({ onNavigate }) => {
           </div>
 
           {onNavigate && (
-            <button onClick={() => onNavigate('dashboard')} className="btn-primary" style={{ marginTop: '0.5rem' }}>
-              <span>Go to Dashboard to Sync Submissions</span>
-              <ArrowRight size={16} />
+            <button type="button" onClick={() => onNavigate('profiles')} className="btn-primary" style={{ marginTop: '0.5rem' }}>
+              <span>{t('practicePlan.goToProfiles')}</span>
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -280,36 +284,34 @@ const PracticePlanPage = ({ onNavigate }) => {
       {/* Eligible Empty State (no plan generated yet) */}
       {eligibility?.eligible && !plan && (
         <div className="glass-panel" style={styles.emptyCard}>
-          <div style={styles.emptyIconCircle}>
+          <div style={styles.emptyIconCircle} aria-hidden="true">
             <Target size={32} color="#818cf8" />
           </div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: '700', color: '#f9fafb' }}>
-            Ready to Generate Your 14-Day Practice Plan!
+            {t('practicePlan.readyTitle')}
           </h2>
-          <p style={{ color: '#9ca3af', maxWidth: '600px', fontSize: '0.92rem' }}>
-            We found <strong style={{ color: '#34d399' }}>{totalSynced}</strong> synced submissions. Click{' '}
-            <strong>Generate 14-Day Plan</strong> above to fetch real, unsolved Codeforces problems targeting your
-            three weakest topics.
+          <p style={{ color: '#cbd5e1', maxWidth: '600px', fontSize: '0.92rem' }}>
+            {t('practicePlan.readyDesc')}
           </p>
 
           {eligibility.weak_topics_preview?.length > 0 && (
             <div style={styles.previewWeakWrap}>
-              <span style={{ fontSize: '0.78rem', color: '#9ca3af', fontWeight: '600' }}>
-                Detected Weak Topics Preview:
+              <span style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: '600' }}>
+                {t('practicePlan.weakTopicsTitle')}
               </span>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-                {eligibility.weak_topics_preview.map((t) => (
-                  <span key={t.tag} style={styles.weakPill}>
-                    {formatTagLabel(t.tag)} · {t.accuracy_percent}% acc
+                {eligibility.weak_topics_preview.map((tp) => (
+                  <span key={tp.tag} style={styles.weakPill}>
+                    {formatTagLabel(tp.tag)} · {t('practicePlan.accShort', { acc: tp.accuracy_percent })}
                   </span>
                 ))}
               </div>
             </div>
           )}
 
-          <button onClick={handleGenerate} disabled={generating} className="btn-primary" style={{ marginTop: '0.5rem' }}>
-            {generating ? <RefreshCw size={16} className="spin" /> : <Sparkles size={16} />}
-            <span>{generating ? 'Building Your Plan...' : `Generate 14-Day Plan (${problemsPerDay}/day)`}</span>
+          <button type="button" onClick={handleGenerate} disabled={generating} className="btn-primary" style={{ marginTop: '0.5rem' }}>
+            {generating ? <RefreshCw size={16} className="spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+            <span>{generating ? t('practicePlan.buildingBtn') : t('practicePlan.generateBtn')}</span>
           </button>
         </div>
       )}
@@ -320,30 +322,30 @@ const PracticePlanPage = ({ onNavigate }) => {
           {/* KPI Summary Cards */}
           <div className="pp-stats-grid">
             <StatCard
-              title="Total Plan Progress"
+              title={t('practicePlan.kpiProgress')}
               value={`${plan.completion_percentage}%`}
-              subtitle={`${plan.completed_days} / ${plan.duration_days} full days completed`}
+              subtitle={t('practicePlan.daysCompleted', { done: plan.completed_days, total: plan.duration_days })}
               icon={TrendingUp}
               color="#6366f1"
             />
             <StatCard
-              title="Completed Problems"
+              title={t('practicePlan.kpiCompleted')}
               value={plan.completed_problems}
-              subtitle={`Out of ${plan.total_problems} total problems`}
+              subtitle={`${plan.completed_problems} / ${plan.total_problems}`}
               icon={CheckCircle2}
               color="#10b981"
             />
             <StatCard
-              title="Remaining Problems"
+              title={t('practicePlan.kpiRemaining')}
               value={plan.remaining_problems}
-              subtitle={`Day ${plan.current_day} of ${plan.duration_days} active`}
+              subtitle={t('practicePlan.dayLabel', { day: plan.current_day })}
               icon={Clock}
               color="#f59e0b"
             />
             <StatCard
-              title="Current Practice Streak"
+              title={t('practicePlan.kpiStreak')}
               value={`${plan.current_streak}d`}
-              subtitle={`Longest streak: ${plan.longest_streak} day${plan.longest_streak !== 1 ? 's' : ''}`}
+              subtitle={t('practicePlan.maxStreak', { days: plan.longest_streak })}
               icon={Flame}
               color="#ec4899"
             />
@@ -353,16 +355,16 @@ const PracticePlanPage = ({ onNavigate }) => {
           <div className="glass-panel" style={styles.panel}>
             <div style={styles.overallTopRow}>
               <div>
-                <h2 style={styles.sectionTitle}>Weak Topics & Target Difficulty</h2>
-                <p style={{ fontSize: '0.82rem', color: '#9ca3af', marginTop: '0.15rem' }}>
-                  {plan.weak_topic_match_pct}% of planned problems target your 3 weakest topics · Rating band:{' '}
+                <h2 style={styles.sectionTitle}>{t('practicePlan.weakTopicsTitle')}</h2>
+                <p style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: '0.15rem' }}>
+                  {t('practicePlan.weakTopicMatch', { pct: plan.weak_topic_match_pct })} · {t('practicePlan.targetBand')}:{' '}
                   <strong style={{ color: '#a5b4fc' }}>
                     {plan.min_rating}–{plan.max_rating}
                   </strong>
-                  {plan.user_rating ? ` (Current Rating: ${plan.user_rating})` : ''}
+                  {plan.user_rating ? ` (${plan.user_rating})` : ''}
                 </p>
               </div>
-              <div style={styles.overallPctBadge}>{plan.completion_percentage}% Done</div>
+              <div style={styles.overallPctBadge}>{plan.completion_percentage}%</div>
             </div>
 
             <div style={styles.progressTrack}>
@@ -387,12 +389,12 @@ const PracticePlanPage = ({ onNavigate }) => {
                 {plan.weak_topics.map((topic, idx) => (
                   <div key={topic.tag} style={styles.topicCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={styles.topicRank}>#{idx + 1} Weak Topic</span>
-                      <span style={styles.topicMastery}>Mastery {topic.mastery_score}%</span>
+                      <span style={styles.topicRank}>{t('practicePlan.weakTopicRank', { rank: idx + 1 })}</span>
+                      <span style={styles.topicMastery}>{t('practicePlan.masteryPct', { score: topic.mastery_score })}</span>
                     </div>
                     <div style={styles.topicName}>{formatTagLabel(topic.tag)}</div>
                     <div style={styles.topicMeta}>
-                      {topic.accuracy_percent}% accuracy · {topic.failed_attempts} failed · {topic.unresolved_problems} unresolved
+                      {t('practicePlan.topicStats', { acc: topic.accuracy_percent, failed: topic.failed_attempts, unresolved: topic.unresolved_problems })}
                     </div>
                     <div style={{ ...styles.progressTrack, height: '5px', marginTop: '0.4rem' }}>
                       <div
@@ -412,9 +414,9 @@ const PracticePlanPage = ({ onNavigate }) => {
           {/* 14-Day Calendar Strip */}
           <div className="glass-panel" style={styles.panel}>
             <div style={styles.calendarHeader}>
-              <h2 style={styles.sectionTitle}>14-Day Practice Calendar</h2>
+              <h2 style={styles.sectionTitle}>{t('practicePlan.calendarTitle')}</h2>
               <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
-                Select a day to view its scheduled problems
+                {t('practicePlan.selectDayHint')}
               </span>
             </div>
 
@@ -438,18 +440,18 @@ const PracticePlanPage = ({ onNavigate }) => {
                   >
                     <div style={styles.dayTileTop}>
                       <span style={{ fontWeight: '700', fontSize: '0.86rem', color: '#f3f4f6' }}>
-                        Day {day.day_number}
+                        {t('practicePlan.dayLabel', { day: day.day_number })}
                       </span>
-                      {day.is_today && <span style={styles.todayChip}>TODAY</span>}
+                      {day.is_today && <span style={styles.todayChip}>{t('practicePlan.today')}</span>}
                       {day.is_completed && !day.is_today && (
-                        <CheckCircle2 size={14} color="#34d399" />
+                        <CheckCircle2 size={14} color="#34d399" aria-hidden="true" />
                       )}
                     </div>
                     <div style={{ fontSize: '0.72rem', color: '#9ca3af' }}>
                       {formatDateShort(day.date)}
                     </div>
                     <div style={{ ...styles.dayTileCount, color: statusColor }}>
-                      {day.completed_problems} / {day.total_problems} done
+                      {t('practicePlan.doneCount', { done: day.completed_problems, total: day.total_problems })}
                     </div>
                   </button>
                 );
@@ -464,19 +466,18 @@ const PracticePlanPage = ({ onNavigate }) => {
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                     <h2 style={styles.sectionTitle}>
-                      Day {activeDayObj.day_number} Problems
+                      {t('practicePlan.dayProblemsTitle', { day: activeDayObj.day_number })}
                     </h2>
-                    {activeDayObj.is_today && <span style={styles.todayChip}>TODAY</span>}
+                    {activeDayObj.is_today && <span style={styles.todayChip}>{t('practicePlan.today')}</span>}
                     {activeDayObj.is_completed && (
                       <span className="badge badge-accepted">
-                        <Award size={12} style={{ marginRight: '0.25rem' }} />
-                        Day Completed
+                        <Award size={12} style={{ marginRight: '0.25rem' }} aria-hidden="true" />
+                        {t('practicePlan.dayCompleted')}
                       </span>
                     )}
                   </div>
                   <p style={{ fontSize: '0.82rem', color: '#9ca3af', marginTop: '0.2rem' }}>
-                    {formatDateShort(activeDayObj.date)} · {activeDayObj.completed_problems} completed,{' '}
-                    {activeDayObj.remaining_problems} pending
+                    {formatDateShort(activeDayObj.date)} · {t('practicePlan.completedPending', { done: activeDayObj.completed_problems, pending: activeDayObj.remaining_problems })}
                   </p>
                 </div>
 
@@ -487,7 +488,7 @@ const PracticePlanPage = ({ onNavigate }) => {
                     disabled={selectedDay <= 1}
                     onClick={() => setSelectedDay((d) => Math.max(1, d - 1))}
                   >
-                    Prev Day
+                    {t('practicePlan.prevDay')}
                   </button>
                   <button
                     className="btn-secondary"
@@ -495,7 +496,7 @@ const PracticePlanPage = ({ onNavigate }) => {
                     disabled={selectedDay >= plan.duration_days}
                     onClick={() => setSelectedDay((d) => Math.min(plan.duration_days, d + 1))}
                   >
-                    Next Day
+                    {t('practicePlan.nextDay')}
                   </button>
                 </div>
               </div>
@@ -514,9 +515,9 @@ const PracticePlanPage = ({ onNavigate }) => {
                       <div style={styles.problemTopRow}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                           {isDone ? (
-                            <CheckCircle2 size={20} color="#34d399" />
+                            <CheckCircle2 size={20} color="#34d399" aria-hidden="true" />
                           ) : (
-                            <Clock size={20} color="#fbbf24" />
+                            <Clock size={20} color="#fbbf24" aria-hidden="true" />
                           )}
                           <a
                             href={prob.problem_url}
@@ -525,7 +526,7 @@ const PracticePlanPage = ({ onNavigate }) => {
                             style={styles.problemLinkTitle}
                           >
                             {prob.problem_name}
-                            <ExternalLink size={14} style={{ marginLeft: '0.35rem', verticalAlign: 'middle' }} />
+                            <ExternalLink size={14} style={{ marginLeft: '0.35rem', verticalAlign: 'middle' }} aria-hidden="true" />
                           </a>
                           <span style={styles.problemIdBadge}>{prob.problem_id}</span>
                         </div>
@@ -533,24 +534,24 @@ const PracticePlanPage = ({ onNavigate }) => {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                           <span className="badge badge-platform">{prob.platform}</span>
                           {prob.rating && (
-                            <span style={styles.ratingBadge}>Rating {prob.rating}</span>
+                            <span style={styles.ratingBadge}>{t('practicePlan.ratingLabel', { rating: prob.rating })}</span>
                           )}
                           <span className={`badge ${isDone ? 'badge-accepted' : 'badge-tle'}`}>
-                            {isDone ? 'Completed' : 'Pending'}
+                            {isDone ? t('practicePlan.completed') : t('practicePlan.pending')}
                           </span>
                         </div>
                       </div>
 
                       <p style={styles.reasonText}>
-                        <Sparkles size={13} color="#a5b4fc" style={{ flexShrink: 0, marginTop: '3px' }} />
+                        <Sparkles size={13} color="#a5b4fc" style={{ flexShrink: 0, marginTop: '3px' }} aria-hidden="true" />
                         <span>{prob.reason}</span>
                       </p>
 
                       <div style={styles.problemFooter}>
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span style={styles.dayPill}>Day {prob.day_number}</span>
+                          <span style={styles.dayPill}>{t('practicePlan.dayLabel', { day: prob.day_number })}</span>
                           {prob.is_weak_topic_match && (
-                            <span style={styles.weakMatchPill}>Weak Topic Focus</span>
+                            <span style={styles.weakMatchPill}>{t('practicePlan.weakTopicFocus')}</span>
                           )}
                           {(prob.tags || []).map((tag) => (
                             <span key={tag} style={styles.tagChip}>
@@ -562,7 +563,7 @@ const PracticePlanPage = ({ onNavigate }) => {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           {isDone && prob.completed_at && (
                             <span style={{ fontSize: '0.75rem', color: '#34d399' }}>
-                              Completed {new Date(prob.completed_at).toLocaleDateString()}
+                              {t('practicePlan.completedOn', { date: new Date(prob.completed_at).toLocaleDateString() })}
                             </span>
                           )}
                           <a
@@ -571,8 +572,8 @@ const PracticePlanPage = ({ onNavigate }) => {
                             rel="noopener noreferrer"
                             style={styles.solveBtn}
                           >
-                            <span>{isDone ? 'View Problem' : 'Solve on Codeforces'}</span>
-                            <ExternalLink size={13} />
+                            <span>{isDone ? t('practicePlan.viewProblem') : t('practicePlan.solveOnPlatform', { platform: prob.platform === 'codeforces' ? 'Codeforces' : prob.platform })}</span>
+                            <ExternalLink size={13} aria-hidden="true" />
                           </a>
                         </div>
                       </div>

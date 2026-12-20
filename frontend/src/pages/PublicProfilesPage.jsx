@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { publicProfilesApi } from '../services/api';
 import { Users, Search, AlertCircle, CheckCircle, Flame, Code, Database, ExternalLink, ShieldCheck } from 'lucide-react';
 
 const PublicProfilesPage = () => {
+  const { t } = useTranslation();
   const [platform, setPlatform] = useState('codeforces');
   const [username, setUsername] = useState('');
   const [searching, setSearching] = useState(false);
@@ -28,7 +30,7 @@ const PublicProfilesPage = () => {
         msg = msg.message || JSON.stringify(msg);
       }
       if (!msg) {
-        msg = err.message || `Failed to fetch public ${platform} profile.`;
+        msg = err.message || t('publicSearch.loadFailed');
       }
       setError(msg);
     } finally {
@@ -37,9 +39,9 @@ const PublicProfilesPage = () => {
   };
 
   const getPlatformIcon = (plat) => {
-    if (plat === 'codeforces') return <Flame size={18} color="#f59e0b" />;
-    if (plat === 'leetcode') return <Code size={18} color="#fbbf24" />;
-    return <Database size={18} color="#34d399" />;
+    if (plat === 'codeforces') return <Flame size={18} color="#f59e0b" aria-hidden="true" />;
+    if (plat === 'leetcode') return <Code size={18} color="#fbbf24" aria-hidden="true" />;
+    return <Database size={18} color="#34d399" aria-hidden="true" />;
   };
 
   return (
@@ -48,17 +50,17 @@ const PublicProfilesPage = () => {
       <div className="glass-panel" style={styles.headerBanner}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <Users size={24} color="#818cf8" />
-            <h1 style={styles.title}>Friends / Public Profiles Search</h1>
+            <Users size={24} color="#818cf8" aria-hidden="true" />
+            <h1 style={styles.title}>{t('publicSearch.title')}</h1>
           </div>
           <p style={styles.subtitle}>
-            Search public handles across Codeforces, LeetCode, and CodeChef to view external activity.
+            {t('publicSearch.subtitle')}
           </p>
         </div>
 
         <div style={styles.isolationBadge}>
-          <ShieldCheck size={16} color="#34d399" />
-          <span>Transient Search Only — Does NOT pollute your personal dataset</span>
+          <ShieldCheck size={16} color="#34d399" aria-hidden="true" />
+          <span>{t('publicSearch.isolationBadge')}</span>
         </div>
       </div>
 
@@ -66,8 +68,9 @@ const PublicProfilesPage = () => {
       <div className="glass-panel" style={styles.searchCard}>
         <form onSubmit={handleSearch} style={styles.form}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            <label style={styles.label}>Platform</label>
+            <label htmlFor="pub-platform" style={styles.label}>{t('publicSearch.platformLabel')}</label>
             <select
+              id="pub-platform"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               className="input-field"
@@ -80,10 +83,11 @@ const PublicProfilesPage = () => {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1, minWidth: '220px' }}>
-            <label style={styles.label}>Public Username / Handle</label>
+            <label htmlFor="pub-username" style={styles.label}>{t('publicSearch.usernameLabel')}</label>
             <input
+              id="pub-username"
               type="text"
-              placeholder="e.g. tourist, neal_wu, hiepit, admin"
+              placeholder={t('publicSearch.placeholder')}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="input-field"
@@ -91,14 +95,14 @@ const PublicProfilesPage = () => {
           </div>
 
           <button type="submit" className="btn-primary" disabled={searching} style={{ alignSelf: 'flex-end' }}>
-            <Search size={16} />
-            <span>{searching ? 'Searching...' : 'Search Profile'}</span>
+            <Search size={16} aria-hidden="true" />
+            <span>{searching ? t('publicSearch.searching') : t('publicSearch.searchBtn')}</span>
           </button>
         </form>
 
         {error && (
-          <div style={styles.errorAlert}>
-            <AlertCircle size={16} />
+          <div style={styles.errorAlert} role="alert">
+            <AlertCircle size={16} aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
@@ -111,11 +115,11 @@ const PublicProfilesPage = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
               {getPlatformIcon(result.platform)}
               <div>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#f3f4f6' }}>
+                <h2 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#f3f4f6' }}>
                   {result.title_or_name || result.username}
-                </h3>
+                </h2>
                 <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
-                  Public {result.platform.toUpperCase()} handle: <strong>{result.username}</strong>
+                  {t('publicSearch.publicHandle', { platform: result.platform.toUpperCase() })}: <strong>{result.username}</strong>
                 </span>
               </div>
             </div>
@@ -127,14 +131,14 @@ const PublicProfilesPage = () => {
 
           <div style={styles.metricsGrid}>
             <div style={styles.metricItem}>
-              <span style={styles.metricLabel}>Profile Status</span>
+              <span style={styles.metricLabel}>{t('publicSearch.profileStatus')}</span>
               <span style={{ fontSize: '0.95rem', fontWeight: '600', color: '#34d399', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <CheckCircle size={14} /> Valid Public Handle
+                <CheckCircle size={14} aria-hidden="true" /> {t('publicSearch.validHandle')}
               </span>
             </div>
 
             <div style={styles.metricItem}>
-              <span style={styles.metricLabel}>Recent Submissions Sampled</span>
+              <span style={styles.metricLabel}>{t('publicSearch.sampledLabel')}</span>
               <span style={{ fontSize: '1.1rem', fontWeight: '700', color: '#818cf8' }}>
                 {result.total_solved}
               </span>
@@ -144,17 +148,17 @@ const PublicProfilesPage = () => {
           {/* Recent Activity Table */}
           {result.recent_activity && result.recent_activity.length > 0 ? (
             <div style={{ marginTop: '1rem' }}>
-              <h4 style={{ fontSize: '0.95rem', fontWeight: '600', color: '#e5e7eb', marginBottom: '0.65rem' }}>
-                Recent Public Activity Sample
-              </h4>
+              <h3 style={{ fontSize: '0.95rem', fontWeight: '600', color: '#e5e7eb', marginBottom: '0.65rem' }}>
+                {t('publicSearch.recentActivity')}
+              </h3>
               <div style={{ overflowX: 'auto' }}>
                 <table style={styles.table}>
                   <thead>
                     <tr>
-                      <th style={styles.th}>Problem</th>
-                      <th style={styles.th}>Verdict</th>
-                      <th style={styles.th}>Language</th>
-                      <th style={styles.th}>Timestamp</th>
+                      <th style={styles.th}>{t('publicSearch.colProblem')}</th>
+                      <th style={styles.th}>{t('publicSearch.colVerdict')}</th>
+                      <th style={styles.th}>{t('publicSearch.colLanguage')}</th>
+                      <th style={styles.th}>{t('publicSearch.colTimestamp')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -168,7 +172,7 @@ const PublicProfilesPage = () => {
                             style={styles.link}
                           >
                             <span>{act.problem_title}</span>
-                            <ExternalLink size={12} />
+                            <ExternalLink size={12} aria-hidden="true" />
                           </a>
                         </td>
                         <td style={styles.td}>
@@ -176,8 +180,8 @@ const PublicProfilesPage = () => {
                             {act.verdict}
                           </span>
                         </td>
-                        <td style={styles.td}>{act.language || 'unknown'}</td>
-                        <td style={styles.td}>{act.submitted_at || 'Recent'}</td>
+                        <td style={styles.td}>{act.language || t('publicSearch.unknownLang')}</td>
+                        <td style={styles.td}>{act.submitted_at || t('publicSearch.recentFallback')}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -186,7 +190,7 @@ const PublicProfilesPage = () => {
             </div>
           ) : (
             <p style={{ fontSize: '0.85rem', color: '#9ca3af', marginTop: '0.5rem' }}>
-              No recent public activity rows returned for this handle.
+              {t('publicSearch.noActivity')}
             </p>
           )}
         </div>

@@ -1,0 +1,35 @@
+# VCS & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Secrets & environment files (NEVER bake into Docker images)
+.env
+*.env
+backend/.env
+frontend/.env
+
+# Local databases, ChromaDB vectors, and real user data
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Python caches & virtualenvs
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node caches & builds
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+
+# Reports & logs
+reports/
+*.log
