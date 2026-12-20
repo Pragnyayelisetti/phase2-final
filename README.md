@@ -38,22 +38,22 @@ The following screenshots show the main CodeRecall AI workflows and features.
 
 | Feature | Screenshot |
 |---|---|
-| Login | ![Login](docs/screenshots/Login.png) |
-| Dashboard | ![Dashboard](docs/screenshots/Dashboard.jpeg) |
-| Connect coding profiles | ![Connecting coding profiles](docs/screenshots/Connecting_Coding_Profiles.png) |
-| Validate coding profiles | ![Validating coding profiles](docs/screenshots/Validating_Coding_Profiles.png) |
-| My profiles | ![My profiles](docs/screenshots/MyProfiles.jpeg) |
-| My submissions | ![My submissions](docs/screenshots/MySubmissions.jpeg) |
-| Practice plan (R1) | ![Practice plan](docs/screenshots/R1_Practice_Plan.jpeg) |
-| Topic mastery model (R2) | ![Topic mastery model](docs/screenshots/R2_Topic_Mastery_Model.jpeg) |
-| Sync history (R3) | ![Sync history](docs/screenshots/R3_Sync_History.jpeg) |
-| Knowledge chat | ![Knowledge chat](docs/screenshots/Knowledge_Chat.jpeg) |
-| Answer retrieval | ![Answer retrieval](docs/screenshots/answer_retrieval.jpeg) |
-| Semantic knowledge search | ![Semantic knowledge search](docs/screenshots/Semantic_Knowledge_Search.jpeg) |
-| Language selection | ![Languages UI](docs/screenshots/LanguagesUI.jpeg) |
-| Guided tour | ![Guided tour](docs/screenshots/Guide_Tour.jpeg) |
-| Account settings | ![Account settings](docs/screenshots/account_settings.jpeg) |
-| Public profile search | ![Public profile search](docs/screenshots/FriendsOrPublic_Profiles_Search.jpeg) |
+| Login | ![Login](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Login.png) |
+| Dashboard | ![Dashboard](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Dashboard.jpeg) |
+| Connect Profiles | ![Connect](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Connecting_Coding_Profiles.png) |
+| Validate Profiles | ![Validate](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Validating_Coding_Profiles.png) |
+| My Profiles | ![Profiles](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/MyProfiles.jpeg) |
+| My Submissions | ![Submissions](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/MySubmissions.jpeg) |
+| Practice Plan (R1) | ![Practice Plan](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/R1_Practice_Plan.jpeg) |
+| Topic Mastery (R2) | ![Mastery](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/R2_Topic_Mastery_Model.jpeg) |
+| Sync History (R3) | ![Sync](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/R3_Sync_History.jpeg) |
+| Knowledge Chat | ![Chat](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Knowledge_Chat.jpeg) |
+| Answer Retrieval | ![Retrieval](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/answer_retrieval.jpeg) |
+| Semantic Search | ![Search](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Semantic_Knowledge_Search.jpeg) |
+| Language Selection | ![Languages](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/LanguagesUI.jpeg) |
+| Guided Tour | ![Tour](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/Guide_Tour.jpeg) |
+| Account Settings | ![Settings](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/account_settings.jpeg) |
+| Public Profile Search | ![Public Profiles](https://raw.githubusercontent.com/Pragnyayelisetti/phase2-final/main/docs/screenshots/FriendsOrPublic_Profiles_Search.jpeg) |
 
 ## Sample Coding Performance Report
 
