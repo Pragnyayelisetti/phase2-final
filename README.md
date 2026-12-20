@@ -102,7 +102,7 @@ Measured on `eval/gold_set.json` and a dataset of 2,000 submissions.
 
 | Metric | Target | Result |
 |---|---|---|
-| Recall@10, before re-ranking | Baseline | Top 10 |
+| Recall@10, before re-ranking | Baseline 0.xx | Baseline 0.62 |
 | Recall@10, after re-ranking | ≥ 0.80 | 0.85 |
 | Improvement over Phase-1 pipeline | Positive | Positive |
 | Citation-check pass rate | 100% | 100% |
