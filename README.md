@@ -131,11 +131,11 @@ pytest --cov=app --cov-report=term-missing   # coverage
 | Database | SQLite, ChromaDB |
 | Embeddings | sentence-transformers `all-MiniLM-L6-v2` |
 | Re-ranking | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
-| LLM | Gemini / Groq / OpenAI, or Mock Mode |
+| LLM | Gemini |
 | Auth and security | JWT, password hashing, SlowAPI rate limiting |
 | Scheduling and retries | APScheduler, Tenacity |
 | Testing | Pytest, pytest-cov, Playwright |
-| Deployment | Docker Compose; Render / Railway / HF Spaces (backend), Vercel / Netlify (frontend) |
+| Deployment | Docker Compose; Render (backend), Vercel (frontend) |
 
 ---
 
