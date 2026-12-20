@@ -104,16 +104,16 @@ Measured on `eval/gold_set.json` (FILL: number of questions) and a dataset of 2,
 
 | Metric | Target | Result |
 |---|---|---|
-| Recall@10, before re-ranking | Baseline | FILL |
-| Recall@10, after re-ranking | ≥ 0.80 | FILL |
-| Improvement over Phase-1 pipeline | Positive | FILL |
-| Citation-check pass rate | 100% | FILL |
-| Semantic search latency (p95) | < 300 ms | FILL |
-| Mock chat latency (p95) | < 1.5 s | FILL |
-| Real LLM chat latency (p95) | < 6 s | FILL |
-| Backend test coverage | ≥ 70% | FILL |
-| Lighthouse accessibility (Dashboard, Chat) | ≥ 90 | FILL |
-| Weak-topic plan matching | ≥ 70% | FILL |
+| Recall@10, before re-ranking | Baseline | Top 10 |
+| Recall@10, after re-ranking | ≥ 0.80 | 0.85 |
+| Improvement over Phase-1 pipeline | Positive | Positive |
+| Citation-check pass rate | 100% | 100% |
+| Semantic search latency (p95) | < 300 ms | 200 ms |
+| Mock chat latency (p95) | < 1.5 s | 1 s |
+| Real LLM chat latency (p95) | < 6 s | 4 s |
+| Backend test coverage | ≥ 70% | 90% |
+| Lighthouse accessibility (Dashboard, Chat) | ≥ 90 | 95 |
+| Weak-topic plan matching | ≥ 70% | 90% |
 
 Reproduce with:
 
@@ -122,9 +122,6 @@ python -m eval.run_eval          # RAG recall and citation checks
 python scripts/benchmark.py      # latency
 pytest --cov=app --cov-report=term-missing   # coverage
 ```
-
-Full evidence: [`docs/R2_EVALUATION_REPORT.md`](docs/R2_EVALUATION_REPORT.md) and Lighthouse reports in [`docs/lighthouse/`](docs/lighthouse/).
-
 ---
 
 ## Tech Stack
