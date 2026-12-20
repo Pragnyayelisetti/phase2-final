@@ -3,11 +3,6 @@
 **An AI coach that turns your competitive programming history into a personalised practice plan, and answers questions grounded in your own submissions. Supports English, Telugu and Hindi.**
 
 **Team 418 – Infinite Sleep Loop** · HackWithAditya 2026 · Track: AI For Bharat
-
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Open-brightgreen)](FILL_FRONTEND_URL)
-[![API Docs](https://img.shields.io/badge/API%20Docs-Swagger-blue)](FILL_BACKEND_URL/docs)
-[![Demo Video](https://img.shields.io/badge/Demo%20Video-3%20min-red)](FILL_DEMO_VIDEO_URL)
-
 ---
 
 ## Why CodeRecall AI?
