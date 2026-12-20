@@ -31,8 +31,6 @@ Competitive programmers practise on Codeforces, LeetCode, CodeChef and AtCoder, 
 | Chat | Answers in Telugu, Hindi or English with verified citations |
 | Sync History | Per-platform sync results and retries |
 
-`FILL: add 2–3 screenshots or a GIF here (e.g., docs/screenshots/dashboard.png)`
-
 ---
 
 ## Architecture
