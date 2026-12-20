@@ -98,7 +98,7 @@ Question → Retrieve → Re-rank → Generate → Verify citations → Answer
 
 ## Results
 
-Measured on `eval/gold_set.json` (FILL: number of questions) and a dataset of 2,000 submissions.
+Measured on `eval/gold_set.json` and a dataset of 2,000 submissions.
 
 | Metric | Target | Result |
 |---|---|---|
